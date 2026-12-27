@@ -57,7 +57,7 @@ async function run(game,browser) {
     await p.goto(url);
     await p.fill('#nickname','현자'+(i+1));
     await p.fill('#victoryLine','승리 '+(i+1));
-    await p.locator('[data-mode=attack]').waitFor({state:'visible'});
+    await p.locator('[data-choice=shaolin]').waitFor({state:'visible'});
     assert.ok(await p.locator('#augment').isHidden());
   }
 
@@ -93,6 +93,7 @@ async function run(game,browser) {
       if (msg.type==='ack' && msg.status==='applied') ackCount++;
     });
     await client.ready;
+    client.ws.send(JSON.stringify({type:'viewport',width:350,height:495}));
     if (user.client) assert.equal(client.id,user.client.id);
     user.client = client;
   }

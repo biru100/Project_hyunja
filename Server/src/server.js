@@ -143,8 +143,11 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   let screens = 0;
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512, perMessageDeflate: false,
     handleProtocols(offered) {
-      const {protocol} = globalThis.battleFrame;
-      return offered.has(protocol) ? protocol : offered.values().next().value;
+      const {protocol, hasViewport} = globalThis.battleFrame;
+      if (offered.has(protocol)) return protocol;
+      // The previous app offers health first for compatibility with older hosts.
+      for (const key of offered) if (hasViewport(key)) return key;
+      return offered.values().next().value;
     }
   });
   let qr, timer, heartbeat, disposed = false;
@@ -435,6 +438,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         }
         const member = room.enter(token);
         ws.member = member;
+        ws.frameHistory = globalThis.battleFrame.frameHistory(ws.protocol);
         const old = connections.get(member);
         connections.set(member, ws);
         if (old) old.close(4001, 'Replaced');
@@ -459,7 +463,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
           // This is a display preference, never a change to combat range.
           if (request?.type === 'viewport') {
             const {width,height} = request;
-            if (ws.protocol === globalThis.battleFrame.protocol &&
+            if (globalThis.battleFrame.hasViewport(ws.protocol) &&
                 Number.isInteger(width) && width>0 && width<=4096 &&
                 Number.isInteger(height) && height>104 && height<=8192)
               ws.viewport = {width,height};
@@ -565,7 +569,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       view.hits=state.hits.filter(h=>ids.has(h.to)).slice(-8);
       view.swings=state.swings.filter(s=>ids.has(s.from));
     }
-    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge:meter, targetNames, ...rest} = view;
+    const {tick, alive, players, hits, swings, cues, walls, images, feedback, gauge:meter, targetNames, targets, hazards, ...rest} = view;
     let gauge = meter;
     if (room.started && !ws.named) {
       ws.named = true;
@@ -593,6 +597,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       ws.stories = shot.stories;
     }
     if (shot && (camera || state.result)) rest.broadcast = shot.summary;
+    if (!ws.frameHistory) Object.assign(rest,{targets,hazards});
     const info = JSON.stringify({...rest, type:'info'});
     if (info !== ws.info) ws.send(info);
     ws.info = info;
@@ -615,6 +620,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, camera,
+      history:ws.frameHistory, targets, hazards,
       healthEvents:withHealth ? match.healthEvents : undefined,
       feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette, withMotion));
   }

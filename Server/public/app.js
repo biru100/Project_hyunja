@@ -1191,6 +1191,28 @@ const skills = {
   fan:skillSheet('Fan',160,160,8),
   rain:skillSheet('Rain',160,160,8)
 };
+
+// The two pursuit sheets are expensive to rasterize on their first rotated draw.
+// Cache only these sheets at native size during idle time, never the entire skill library.
+for (const sheet of [skills.scent, skills.strongScent]) {
+  const {image} = sheet;
+  function prepare() {
+    if (!image.naturalWidth || frame?.phase === 'battle') return;
+    const surface = document.createElement('canvas');
+    surface.width = image.naturalWidth;
+    surface.height = image.naturalHeight;
+    const paint = surface.getContext('2d');
+    if (!paint) return;
+    surface.addEventListener('contextlost', () => { sheet.surface = null; });
+    paint.drawImage(image, 0, 0);
+    sheet.surface = surface;
+  }
+  image.addEventListener('load', () => {
+    if (window.requestIdleCallback) requestIdleCallback(prepare, {timeout:1500});
+    else setTimeout(prepare, 0);
+  }, {once:true});
+}
+
 // H15 is sent for 16 ticks. Finish the remaining 17 ticks of petals locally.
 const afterimages = [];
 function rememberAfterimages(state,last) {
@@ -1239,7 +1261,7 @@ function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mi
   ctx.globalAlpha = opacity;
   ctx.imageSmoothingEnabled = false;
   const h = size * height / width;
-  ctx.drawImage(image,index%columns*width,Math.floor(index/columns)*height,width,height,
+  ctx.drawImage(sheet.surface || image,index%columns*width,Math.floor(index/columns)*height,width,height,
     -size*pivotX,-h*pivotY,size,h);
   ctx.restore();
 }
@@ -1835,9 +1857,12 @@ function drawHazards(ox,oy,scale,focus) {
 // Keep every living fighter in view. Fit the same camera to the floor,
 // hit areas and actors. Phone cameras stay locked to their own fighter.
 function crowdCamera(living, world, w, h, top) {
-  const points = living.map(p=>world.get(p.id));
-  const xs = points.map(p=>p.x), ys = points.map(p=>p.y);
-  const left=Math.min(...xs), right=Math.max(...xs), low=Math.min(...ys), high=Math.max(...ys);
+  let left=Infinity, right=-Infinity, low=Infinity, high=-Infinity;
+  for (const p of living) {
+    const {x,y}=world.get(p.id);
+    left=Math.min(left,x); right=Math.max(right,x);
+    low=Math.min(low,y); high=Math.max(high,y);
+  }
   const scale = Math.min(2.65*960/rules.width, (w-48)/Math.max(1,right-left),
     (h-top-112)/Math.max(1,high-low));
   return {scale, ox:w/2-(left+right)*scale/2, oy:(top+h-46)/2-(low+high)*scale/2};
@@ -1902,6 +1927,9 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   const cols = Math.max(1,Math.floor(w/Math.max(1,cellWidth)));
   const width = w/cols, height = (bottom-top)/rows;
   const slots = new Uint8Array(cols*rows);
+  const xs = new Int32Array(cols), ys = new Int32Array(rows);
+  for (let i=0;i<cols;i++) xs[i]=Math.floor((i+.5)*width);
+  for (let j=0;j<rows;j++) ys[j]=Math.floor(top+(j+.5)*height)+offset;
   const markers = new Map();
   if (primary) {
     const {x,y} = positions.get(primary.id);
@@ -1917,11 +1945,9 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     Math.abs(b.x-x)<b.half+cellWidth/2 && Math.abs(b.y-(y-offset))<b.radius+cellHeight/2);
   const inside = (x,y) => x>=cellWidth/2 && x<=w-cellWidth/2 &&
     y>=top+cellHeight/2+offset && y<=bottom-cellHeight/2+offset;
-  const cx = n => Math.floor((n%cols+.5)*width);
-  const cy = n => Math.floor(top+(Math.floor(n/cols)+.5)*height)+offset;
   let available=slots.length, remaining=visible.length-(primary?1:0);
   if (primary) for (let n=0;n<slots.length;n++) {
-    if (overlaps(cx(n),cy(n))) { slots[n]=1; available--; }
+    if (overlaps(xs[n%cols],ys[Math.floor(n/cols)])) { slots[n]=1; available--; }
   }
   const pack=wall && slots.length<visible.length*4;
   // Keep allocation priority stable. Sorting by distance to the camera centre
@@ -1973,20 +1999,26 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
     // An exact placement can straddle four cells. Reserve at least one
     // free cell for each remaining player, even on a small display.
     if (pack || available-remaining<3 || !inside(x,y) || overlaps(x,y)) {
-      let best=-1, distance=Infinity;
-      for (let n=0;n<slots.length;n++) {
-        if (slots[n]) continue;
-        const d=(cx(n)-anchor.x)**2+(cy(n)-anchor.y)**2;
-        if (d<distance) { best=n; distance=d; }
+      // Bound the search by the closest free cell so far. Keep the original
+      // row-major tie break even when multiple fighters share one position.
+      let distance=Infinity;
+      for (let j=0;j<rows;j++) {
+        const dy2=(ys[j]-anchor.y)**2;
+        if (dy2>=distance) continue;
+        for (let i=0;i<cols;i++) {
+          if (slots[j*cols+i]) continue;
+          const d=(xs[i]-anchor.x)**2+dy2;
+          if (d<distance) { x=xs[i]; y=ys[j]; distance=d; }
+          if (xs[i]>=anchor.x) break;
+        }
       }
-      if (best<0) continue;
-      x=cx(best); y=cy(best);
+      if (distance===Infinity) continue;
     }
     const col=Math.floor(x/width), row=Math.floor((y-top-offset)/height);
     for (let j=Math.max(0,row-1);j<=Math.min(rows-1,row+1);j++) {
       for (let i=Math.max(0,col-1);i<=Math.min(cols-1,col+1);i++) {
         const n=j*cols+i;
-        if (!slots[n] && Math.abs(cx(n)-x)<cellWidth && Math.abs(cy(n)-y)<cellHeight) {
+        if (!slots[n] && Math.abs(xs[i]-x)<cellWidth && Math.abs(ys[j]-y)<cellHeight) {
           slots[n]=1;
           available--;
         }
@@ -2138,7 +2170,8 @@ function draw() {
   const focusId = frame.watching || frame.replayTarget || me;
   const animatingBars=healthBars.advance(now);
   if (!wall) drawHealth(focusId,now);
-  const world = new Map(frame.players.map(p => [p.id, position(p,now)]));
+  const world = new Map();
+  for (const p of frame.players) world.set(p.id,position(p,now));
   const focus = wall ? null : world.get(focusId);
   if (!wall && !focus) {
     ctx.clearRect(0,0,w,h);
@@ -2188,7 +2221,8 @@ function draw() {
   }
   inspectPoints.length = 0;
   const transform = canvas.classList.contains('inspectable') ? ctx.getTransform() : null;
-  const positions = new Map([...world].map(([id, p]) => [id, {x:ox + p.x*scale, y:oy + p.y*scale}]));
+  const positions = new Map();
+  for (const [id,p] of world) positions.set(id,{x:ox+p.x*scale,y:oy+p.y*scale});
   // In a close fight the two extra lines below each fighter cover other zones.
   const crowded = (wall ? hideDetails : living.length>6) || (frame.hazards.length>0 &&
     living.some((p,i)=>living.some((q,j)=>i<j && Math.abs(p.x-q.x)*scale<86 && Math.abs(p.y-q.y)*scale<58)));
@@ -2206,7 +2240,7 @@ function draw() {
   }
   // Keep the camera on the caster, but hide the body, shadow and labels until landing.
   const visible = p => plumBlinks.get(p.id)?.kind !== 'HU3';
-  const players = frame.players.filter(visible);
+  const players = wall && !plumBlinks.size ? frame.players : frame.players.filter(visible);
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
@@ -2422,6 +2456,7 @@ function draw() {
       ctx.restore();
     }
     if (p.hp) studio?.mark(ctx,p,x,y,r);
+    if (hideDetails && !studio?.duel && (wall || p.id!==focusId)) continue;
     const head = y-r-effectGap(p);
     if (studio?.duel) {
       studio.identify(ctx,p,x,head,clanIcons[p.augment]);
@@ -2551,7 +2586,7 @@ function draw() {
 // Coalesce browser chrome/rotation changes. Never spend the input budget per draw.
 let viewportTimer, sentViewport;
 function reportViewport() {
-  if (wall || ws?.readyState!==WebSocket.OPEN || ws.protocol!==globalThis.battleFrame.protocol) return;
+  if (wall || ws?.readyState!==WebSocket.OPEN || !globalThis.battleFrame.hasViewport(ws.protocol)) return;
   const width=canvas.clientWidth, height=canvas.clientHeight;
   if (!width || height<=104) return;
   if (sentViewport?.width===width && sentViewport.height===height) return;
@@ -3200,12 +3235,13 @@ function connect() {
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocols ?? globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
+  let frameCache;
   lastUpdate = Date.now();
   socket.onmessage = event => {
     if (socket !== ws) return;
     lastUpdate = Date.now();
     if (typeof event.data !== 'string') {
-      const state = decodeFrame(event.data, rules, info, nicknames, socket.protocol === globalThis.battleFrame.protocol);
+      const state = decodeFrame(event.data, rules, info, nicknames, globalThis.battleFrame.hasMotion(socket.protocol), frameCache);
       if (state.canReturn && state.result) {
         if (state.broadcast) update(state);
         else sound?.update(state);
@@ -3222,6 +3258,7 @@ function connect() {
     }
     if (msg.type === 'welcome') {
       rules = msg.rules;
+      if (!wall) frameCache = globalThis.battleFrame.frameHistory(socket.protocol);
       skillNames = [];
       setupAugments();
       roomKey = msg.key;
