@@ -24,7 +24,12 @@ namespace Hyunja
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
         RenderTexture straight;
-        readonly VisualEffectAsset victoryAsset;
+        readonly Dictionary<string, VisualEffectAsset> victoryAssets = new()
+        {
+            ["hwasan"] = Resources.Load<VisualEffectAsset>("Victory_Hwasan"),
+            ["tang"] = Resources.Load<VisualEffectAsset>("Victory_Tang"),
+            ["shaolin"] = Resources.Load<VisualEffectAsset>("Victory_Shaolin")
+        };
         VisualEffect victory;
         RenderTexture victoryBoard;
         int victoryFrame;
@@ -60,7 +65,6 @@ namespace Hyunja
 
         public ArenaLighting(Transform owner, Texture2D characters)
         {
-            victoryAsset = Resources.Load<VisualEffectAsset>("Victory_Hwasan");
             root = new GameObject("Arena lighting");
             root.transform.SetParent(owner, false);
             // Baked rows run top to bottom. Keep the 32px artwork centered within its padding.
@@ -228,17 +232,18 @@ namespace Hyunja
 
         // Use the isolated fighter camera so the graph's Fit Camera block fills the
         // presentation without drawing over the main camera or changing the scene.
-        public bool StartVictory()
+        public bool StartVictory(string sect)
         {
-            if (!victoryAsset || !SystemInfo.supportsComputeShaders) return false;
+            if (!SystemInfo.supportsComputeShaders ||
+                !victoryAssets.TryGetValue(sect, out var asset) || !asset) return false;
             // The calligraphy uses the actual render target aspect for its layout.
             victoryBoard = Target("Victory", 960, 540, 24);
             camera.targetTexture = victoryBoard;
             camera.orthographicSize = 270;
-            var overlay = Child("Hwasan victory");
+            var overlay = Child(asset.name);
             overlay.transform.position = new Vector3(480, -300, 0);
             victory = overlay.AddComponent<VisualEffect>();
-            victory.visualEffectAsset = victoryAsset;
+            victory.visualEffectAsset = asset;
             victory.pause = true;
             victoryFrame = 0;
             materials[0].SetFloat("_Victory", 1);
@@ -271,10 +276,12 @@ namespace Hyunja
                 victoryFrame = frame;
             }
             Begin(true, 1, Vector2.zero);
-            Body(winner, winner, new Vector2(opponent == null ? 480 : 428, 316), 54,
-                0, Vector2.one, Vector2.zero, 0, false, -1);
+            // Keep the pair clear of Tang's fan and centered inside Shaolin's beads.
+            float center = winner.augment switch { "tang" => 565, "shaolin" => 480, _ => 513 };
+            float x = opponent == null ? 480 : center - 85;
+            Body(winner, winner, new Vector2(x, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
             if (opponent != null)
-                Body(opponent, opponent, new Vector2(598, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
+                Body(opponent, opponent, new Vector2(center + 85, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
             HideUnused();
             translucent = true;
         }

@@ -2041,7 +2041,7 @@ namespace Hyunja
             }
         }
 
-        // Victory_Hwasan draws for 1.9 seconds, holds for 2 and fades for 1.4.
+        // All three victory graphs draw for 1.9 seconds, hold for 2 and fade for 1.4.
         const double VictorySeconds = 5.3;
         double victoryAt = -1;
         Fighter victor, rival;
@@ -2066,7 +2066,7 @@ namespace Hyunja
             if (victoryAt < 0)
             {
                 if (recorded > 0) ClearReplay();
-                if (!lighting.StartVictory())
+                if (!lighting.StartVictory(victor.augment))
                 {
                     ClearVictory();
                     return false;
@@ -2508,7 +2508,7 @@ namespace Hyunja
                 if (next.phase == "finished" && state?.phase == "battle")
                 {
                     if (state.alive == 2 && recorded >= 4 && now - lastCapture < .25) endingAt = now;
-                    if (next.result is { winner: > 0, sect: "hwasan" } result)
+                    if (next.result is { winner: > 0, sect: not null } result)
                     {
                         // Keep their appearance without freezing a stealth or attack pose.
                         var winner = Array.Find(state.players, p => p.id == result.winner);
