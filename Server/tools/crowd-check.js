@@ -77,7 +77,19 @@ try {
       return;
     }
     const scale = details && await page.evaluate(()=>studio.lastLens.scale);
-    const size = details ? Math.round(Math.max(24,Math.min(80,32*scale))) : 32;
+    let size = details ? Math.round(Math.max(24,Math.min(80,32*scale))) : 32;
+    if (!details && page===wall) {
+      const [w,h]=await page.evaluate(()=>[canvas.clientWidth,
+        canvas.clientHeight-(canvas.clientWidth>600?40:58)-46]);
+      const capacity=s=>Math.floor(w/s)*Math.floor(h/s);
+      if (capacity(34)<expected) {
+        // Only permit a smaller sprite when the canvas cannot hold native
+        // cells. Test the painted size, count, bounds and overlaps independently.
+        size=shadows[0];
+        assert.ok(size>=20 && size<32 && size%2===0);
+        assert.ok(capacity(size+2)>=expected && capacity(size+4)<expected);
+      }
+    }
     const painted = size*34/32;
     assert.deepEqual(result,{sprites:expected,collisions:0,outside:0,sizes:['34,34,'+painted+','+painted],tags:details,bars:details});
     return size;
@@ -90,7 +102,7 @@ try {
       const state = match.snapshot();
       await check(wall,state,150,width===1366 && zone==='C'?'crowd-wall':null);
     }
-    console.log('PASS wall',width,height,'A-F, 150 native-scale sprites, no labels or HP bars');
+    console.log('PASS wall',width,height,'A-F, 150 fitted sprites, no labels or HP bars');
   }
   for (const [width,height] of [[390,844],[320,568],[844,390]]) {
     await phone.setViewportSize({width,height});

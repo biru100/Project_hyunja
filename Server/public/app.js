@@ -849,6 +849,12 @@ function updateSpotlight(state,now) {
     clearSpotlight();
     return;
   }
+  // The desk's chosen story owns both the caption and the pool of light.
+  // Ignore concurrent casts even when the short camera move has already ended.
+  if (wall && state.broadcast?.focus?.id) {
+    clearSpotlight();
+    return;
+  }
   if (spotlight && !state.players.some(p=>p.id===spotlight.id && p.hp)) clearSpotlight();
   if (frame?.phase!=='battle' || state.tick<=frame.tick || now<nextSpot) return;
   const cue = state.cues?.find(c=>ultimateNames[c.kind] && c.start>frame.tick &&
@@ -878,7 +884,7 @@ function drawSpotlight(points,now,w,h,r) {
   const at = points.get(id);
   if (!at || reducedMotion.matches) return;
   const rise = kind[0]==='T' ? 330 : 110;
-  const power = Math.min(1,age/rise,(duration-age)/340);
+  const power = Math.max(0,Math.min(1,age/rise,(duration-age)/340));
   const radius = Math.max(3*r,Math.min(w,h)*.17);
   const light = ctx.createRadialGradient(at.x,at.y,0,at.x,at.y,radius*1.85);
   light.addColorStop(0,color+'9c');
@@ -886,7 +892,8 @@ function drawSpotlight(points,now,w,h,r) {
   light.addColorStop(.55,'#090d2055');
   light.addColorStop(1,'#070a1abb');
   ctx.save();
-  ctx.globalAlpha = power*(wall && frame.alive>16 ? .64 : 1);
+  // Keep hazard contrast and leave headroom for the confirmed contact.
+  ctx.globalAlpha = power*(wall ? .48 : arena.dataset.peril ? .24 : .55);
   ctx.fillStyle = light;
   ctx.fillRect(0,0,w,h);
   ctx.restore();
@@ -1103,7 +1110,7 @@ function updateDust(state, previous) {
     if (!p.hp || (p.walkFrame !== 1 && p.walkFrame !== 4)) continue;
     const from = glide.get(p.id);
     if (from && !from.pushed && from.walkFrame !== p.walkFrame)
-      dust.push({x:from.x, y:from.y, start:arrived});
+      dust.push({id:p.id,x:from.x, y:from.y, start:arrived});
   }
 }
 
@@ -1119,8 +1126,15 @@ function drawDust(ox, oy, scale, r) {
     }
     if (!cell) continue;
     const index = Math.floor(progress * dustSheet.naturalWidth / cell);
+    const subject=wall ? frame.broadcast?.focus?.id : frame.watching || frame.selfId;
+    const swift=puff.id===subject && !wall && (frame.gauge?.flags&8) && frame.cards?.includes('H05');
+    ctx.save();
+    ctx.imageSmoothingEnabled=false;
+    ctx.globalAlpha=(subject===puff.id ? 1 : frame.alive>16 ? .38 : .8)*
+      (swift ? 1 : 1-progress*.75);
     ctx.drawImage(dustSheet, index*cell, 0, cell, cell,
-      ox + puff.x*scale - r/2, oy + puff.y*scale + r*0.4, r, r);
+      Math.round(ox + puff.x*scale - r/2), Math.round(oy + puff.y*scale + r*0.4), r, r);
+    ctx.restore();
   }
 }
 
@@ -1222,7 +1236,9 @@ function drawAfterimages(tick,ox,oy,scale,r,w,h) {
     const x = ox + image.x*scale, y = oy + image.y*scale;
     if (x < -size || y < -size || x > w+size || y > h+size) continue;
     const index = (image.hair*6 + image.walkFrame)*50 + Math.floor(age*rules.tickMs*.03);
-    skillFrame(skills.afterimage,index,x,y,size,.5,.5,0,1,image.right);
+    // Decoys stay readable until release. Only the petals outlive the server image.
+    const opacity = (afterimages.length>8 ? .48 : .81)*skillTail((age-16)*rules.tickMs,.28);
+    skillFrame(skills.afterimage,index,x,y,size,.5,.5,0,opacity,image.right);
   }
   return active;
 }
@@ -1233,14 +1249,73 @@ const flankRings = new Set();
 const diamonds = new Map(), veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
+// Keep the atlas clock and the contact clock separate. Never restart an accent
+// just because a second snapshot or a second layer drew the same frame.
+const skillContactMs = 70;
+function skillTail(ageMs, floor=.24) {
+  return 1-(1-floor)*Math.min(1,Math.max(0,(ageMs-skillContactMs)/210));
+}
+
+function skillLevel(owner,crowded) {
+  const focus = wall ? frame.broadcast?.focus?.id || spotlight?.id :
+    frame.watching || frame.replayTarget || frame.selfId;
+  if (owner && owner===focus) return 1;
+  return crowded ? .46 : wall && focus ? .72 : .94;
+}
+
+// A single edged glint on an actual collision, shield break or detonation. Contact
+// alone does not imply damage. The hit log owns loss, block and miss labels.
+function skillContact(x,y,r,color,ageMs,opacity) {
+  if (!(ageMs>=0 && ageMs<skillContactMs) || reducedMotion.matches) return;
+  const d = Math.max(1,Math.round(r/10));
+  ctx.save();
+  ctx.translate(Math.round(x),Math.round(y));
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = '#09182d';
+  ctx.fillRect(-3*d,-2*d,6*d,4*d);
+  ctx.fillRect(-2*d,-3*d,4*d,6*d);
+  ctx.fillStyle = color;
+  ctx.fillRect(-3*d,-d,6*d,2*d);
+  ctx.fillRect(-d,-3*d,2*d,6*d);
+  ctx.fillStyle = '#fff6db';
+  ctx.fillRect(-d,-d,2*d,2*d);
+  ctx.restore();
+}
+
+// The body layers are shared with the character pass. Preserve every atlas
+// cell, especially the stack count and the remaining shield strength.
+function skillLayerOpacity(sheet,index) {
+  switch(sheet) {
+    case skills.veilFront:
+    case skills.veilBack:
+      return index<64 ? .28 : 1; // No blossoms remain after expiry, cancel or last parry.
+    case skills.qiGuard: return skillTail((index%86-60)/.03,.32);
+    case skills.forceStack: return index<20 ? .8 : index<40 ? .9 : 1;
+    case skills.whirlBack:
+    case skills.whirlFront: return skillTail((index-9)/.03,.35);
+    case skills.diamond: {
+      const pose = index%72;
+      return pose<41 ? .8*skillTail((pose-30)/.03,.42) : skillTail((pose-41)/.03,.54);
+    }
+    case skills.mountainMark: return index<90 ? .78 : skillTail((index-90)/.03,.45);
+    case skills.wind:
+    case skills.strongWind: return skillTail((index-4)/.03,.36);
+    default: return 1;
+  }
+}
+
 function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mirror=false) {
   const {image,width,height,columns} = sheet;
   if (!image.naturalWidth || index < 0 || index >= columns * image.naturalHeight / height) return;
   ctx.save();
-  ctx.translate(x,y);
+  // Keep body overlays on their device-pixel-aligned sprite pivots and
+  // hazards on their exact path. Snap decorative art only at the last step.
+  if (sheet===skills.guarding || sheet===skills.diamond || sheet===skills.arrow ||
+      sheet===skills.arrowPath || sheet===skills.fallingRock) ctx.translate(x,y);
+  else ctx.translate(Math.round(x),Math.round(y));
   if (angle) ctx.rotate(angle*Math.PI/180);
   if (mirror) ctx.scale(-1,1);
-  ctx.globalAlpha = opacity;
+  ctx.globalAlpha = opacity*skillLayerOpacity(sheet,index);
   ctx.imageSmoothingEnabled = false;
   const h = size * height / width;
   ctx.drawImage(sheet.surface || image,index%columns*width,Math.floor(index/columns)*height,width,height,
@@ -1257,7 +1332,7 @@ function drawForceCombos(markers,ox,oy,scale,r,now,crowded) {
     const at = markers?.get(id);
     const right = Math.abs(s.angle) <= 90;
     skillFrame(skills.forceCombo,(s.force-1)*forceFrames+i,at?.x ?? ox+s.x*scale,at?.y ?? oy+s.y*scale,
-      7.2*r,.5,.5,right ? s.angle : s.angle+180,crowded ? .82 : 1,right);
+      7.2*r,.5,.5,right ? s.angle : s.angle+180,skillLevel(id,crowded)*skillTail(now-start-130,.36),right);
   }
 }
 
@@ -1271,8 +1346,9 @@ function drawScent(players, points, r, front) {
     const dx=b.x-a.x, dy=b.y-a.y, length=Math.hypot(dx,dy);
     if (length<1) continue;
     const angle=Math.atan2(dy,dx)*180/Math.PI;
+    const level=skillLevel(p.id,players.length>8);
     if (!front) {
-      skillFrame(p.fivePoisons ? skills.strongScent : skills.scent,90+4+frame.tick%10,a.x,a.y+r*.8,r*6,.5,.5,angle,1);
+      skillFrame(p.fivePoisons ? skills.strongScent : skills.scent,90+4+frame.tick%10,a.x,a.y+r*.8,r*6,.5,.5,angle,level*.61);
       continue;
     }
     const elevation=Math.round(Math.atan2(-dy,.595*Math.abs(dx))*4/Math.PI);
@@ -1280,20 +1356,32 @@ function drawScent(players, points, r, front) {
     const vx=Math.cos(rad)*(dx<0?-1:1), vy=-Math.sin(rad)*.595;
     const width=length*48/(14*Math.hypot(vx,vy));
     skillFrame(p.fivePoisons ? skills.strongScent : skills.scent,(2+elevation)*18+p.scentAge,a.x,a.y+r*.8,width,.5,.5,
-      angle-Math.atan2(vy,vx)*180/Math.PI,1,dx<0);
+      angle-Math.atan2(vy,vx)*180/Math.PI,level*skillTail((p.scentAge-12)*rules.tickMs,.35),dx<0);
   }
 }
 
 function drawGuardHits(id,x,y,r,tick) {
   const blocks = guardHits.get(id);
   if (!blocks) return;
+  const level = skillLevel(id,frame.players.length>8);
+  // Two overlapping earlier parries must not outshine the final direction.
+  const spent = blocks.some(c=>c.kind==='H07Parry' && c.guards===0);
   for (const c of blocks) {
-    const i = Math.floor((tick-c.start)*rules.tickMs*.03);
+    const age = (tick-c.start)*rules.tickMs;
+    const i = Math.floor(age*.03);
     if (i<0 || i>=24) continue;
     // Both hits face left. The guard uses a body pivot, the parry meets the veil's edge.
+    const broken = c.guards===0;
+    const emphasis = broken ? 1 : spent && c.kind==='H07Parry' ? .38 : .79;
+    const alpha = level*emphasis*skillTail(age);
     if (c.kind==='H12Hit')
-      skillFrame(skills.qiGuardHit,c.guards ? i : 24+i,x,y,5.4*r,.5,.5,c.angle+180,1);
-    else skillFrame(skills.parry,i,x,y,2.4*r,1.05,.5,c.angle+180,.98);
+      skillFrame(skills.qiGuardHit,broken ? 24+i : i,x,y,5.4*r,.5,.5,c.angle+180,alpha);
+    else skillFrame(skills.parry,i,x,y,2.4*r,1.05,.5,c.angle+180,alpha);
+    if (c.kind==='H12Hit' && broken && age<skillContactMs) {
+      const a = c.angle*Math.PI/180;
+      skillContact(x+1.4*r*Math.cos(a),y+1.4*r*Math.sin(a),r,
+        '#8de5ff',age,level);
+    }
   }
 }
 
@@ -1314,18 +1402,20 @@ function drawPlumBlinks(tick,ox,oy,scale,crowded,front,markers) {
   for (const cast of plumBlinks.values()) {
     const age = tick-cast.start;
     if (age<0 || age>=60) continue;
-    const opacity = (crowded ? .58 : 1)*Math.min(1,(60-age)/6);
+    const opacity = skillLevel(cast.owner,crowded)*Math.min(1,(60-age)/6);
     if (front) for (const cut of cast.cuts) {
-      const i = Math.floor((age-1-3*cut.id)*rules.tickMs*.03);
+      const elapsed = (age-1-3*cut.id)*rules.tickMs;
+      const i = Math.floor(elapsed*.03);
       if (i<0 || i>=64) continue;
       // Freeze the first displayed position in arena units, even when the layout changes.
       const mark = markers?.get(cut.target);
       const anchor = cast.anchors[cut.id] ??= mark ?
         {x:(mark.x-ox)/scale,y:(mark.y-oy)/scale} : cut;
-      paint(anchor,64*cut.id+i,opacity);
+      paint(anchor,64*cut.id+i,opacity*skillTail(elapsed,.19));
     }
     const i = Math.floor(((age-12)*rules.tickMs-30)*.03);
-    if (cast.kind==='HU3Bloom' && i>=0 && i<72) paint(cast,(front?328:256)+i,opacity);
+    if (cast.kind==='HU3Bloom' && i>=0 && i<72)
+      paint(cast,(front?328:256)+i,opacity*(front ? .58 : .71)*skillTail((i-8)/.03,.52));
   }
 }
 
@@ -1338,17 +1428,18 @@ function drawSwordRays(c,index,x,y,scale,alpha) {
   const direction = c.angle*Math.PI/180;
   const tx = x + c.radius*scale*Math.cos(direction), ty = y + c.radius*scale*Math.sin(direction);
   for (let i=0;i<count;i++) {
-    const angle = c.angle + (i-(count-1)/2)*8;
+    const offset = i-(count-1)/2;
+    const angle = c.angle + offset*8;
     const radians = angle*Math.PI/180;
     skillFrame(skills.blink,index,tx-length/2*Math.cos(radians),ty-length/2*Math.sin(radians),
-      length*176/146,.5,.5,angle+10,alpha);
+      length*176/146,.5,.5,angle+10,alpha*skillTail(index/.03,.15)/(1+Math.abs(offset)*.3));
   }
 }
 
 // Only the initial impact of Ground Wall. Stone slabs start rising at frame 3.
 function drawShock(age,x,y,radius,alpha) {
   if (age>=0 && age<6)
-    skillFrame(skills.wall,Math.floor(age/2),x,y,radius/.29,.5,1-32/84,0,alpha);
+    skillFrame(skills.wall,Math.floor(age/2),x,y,radius/.29,.5,1-32/84,0,alpha*skillTail(age*rules.tickMs));
 }
 
 function drawRing(x,y,radius,color='#ffd380',width=3) {
@@ -1359,6 +1450,9 @@ function drawRing(x,y,radius,color='#ffd380',width=3) {
   ctx.stroke();
 }
 
+// Recovery and seal accents need a confirmed result. Index only the matching
+// events once per draw, even with many concurrent four-second auras.
+const healingAuras = new Map(), sealHits = new Map();
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
@@ -1369,21 +1463,38 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   qiGuards.clear();
   guardHits.clear();
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
-  const alpha = crowded ? 0.46 : 0.88;
+  healingAuras.clear();
+  sealHits.clear();
+  for (const e of frame.feedback || []) {
+    if (e.kind!=='SU2' && e.kind!=='HU2') continue;
+    if (!(e.value>0) || e.tick>tick || (tick-e.tick)*rules.tickMs>=skillContactMs) continue;
+    if (e.kind==='SU2' && e.owner===e.target) healingAuras.set(e.owner,e.tick);
+    if (e.kind==='HU2') sealHits.set(e.owner,e.target);
+  }
   for (const c of fanTails.values()) {
     const t = (tick-c.start)*rules.tickMs/1000;
-    if (t>=1.2 && t<2) skillFrame(skills.fan,Math.floor(t*24),ox+c.x*scale,oy+c.y*scale,360*scale,.5,.68,0,alpha);
+    // The inward pull is over. Clear room for the outward spray at this origin.
+    if (t>=1.2 && t<2) skillFrame(skills.fan,Math.floor(t*24),ox+c.x*scale,oy+c.y*scale,
+      360*scale,.5,.68,0,skillLevel(c.owner,crowded)*.61*skillTail((t-1.2)*1000,.25));
   }
   for (const c of inkSlashes.values()) {
-    const index = Math.floor(tick-c.start);
-    if (index < inkFrames)
-      skillFrame(skills.ink,index,ox+c.x*scale,oy+c.y*scale,162*scale/.82,.1,.5,c.angle,alpha);
+    const age = tick-c.start, index = Math.floor(age);
+    if (index<0 || index>=inkFrames) continue;
+    // The warning outline remains full length. Only the painted ink recedes.
+    const opacity = age<8 ? .54+.36*age/8 : skillTail((age-8)*rules.tickMs,.31);
+    skillFrame(skills.ink,index,ox+c.x*scale,oy+c.y*scale,162*scale/.82,.1,.5,c.angle,
+      skillLevel(c.owner,crowded)*opacity);
   }
   for (const w of frame.walls || []) {
     // Preserve the first and last nine ticks while stretching the hold to four seconds.
     const age = tick - (w.until-80);
     const index = Math.floor(age<9 ? age : age<71 ? 9+(age-9)*42/62 : age-20);
-    if (age>=0 && age<80) skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,alpha);
+    if (age>=0 && age<80) {
+      // A wall stays solid through its closing animation, even during another close-up.
+      const level = Math.max(.65,skillLevel(w.owner,crowded));
+      skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,
+        level*skillTail((age-9)*rules.tickMs,.86));
+    }
   }
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
@@ -1427,59 +1538,73 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const x = ox+c.x*scale, y = oy+c.y*scale;
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
+    const alpha = skillLevel(c.owner,crowded);
+    const ageMs = (tick-c.start)*rules.tickMs;
     switch (c.kind) {
       case 'H03':
       case 'H06':
         drawSwordRays(c,i,x,y,scale,alpha);
         break;
       case 'S13':
-        skillFrame(skills.roar,i,x,y,86.4*scale*60/18.5,.5,.5,0,1);
+        skillFrame(skills.roar,i,x,y,86.4*scale*60/18.5,.5,.5,0,
+          alpha*(t<.3 ? .64+t : skillTail(ageMs-300,.37)));
         drawShock(tick-c.start-6,x,y,86.4*scale,alpha);
         break;
       case 'wallImpact':
-        if(i<13)skillFrame(skills.wallImpact,(c.angle+1)*13+i,x,y,108*scale,.5,.5,0,1);
+        if(i<13)skillFrame(skills.wallImpact,(c.angle+1)*13+i,x,y,108*scale,.5,.5,0,alpha*.75*skillTail(ageMs));
         break;
       case 'S11':
         drawShock(tick-c.start,x,y,36*scale,alpha);
-        if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,1);
+        // Compact phone cues have no owner or damage. Stamp the fixed collision
+        // point even on a block, never the displaced character marker.
+        if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,alpha*skillTail(ageMs,.4));
+        skillContact(x,y,r,'#ffda80',ageMs,alpha);
         break;
       case 'S15':
-        if(i<26)skillFrame(skills.step,c.pose*53+i,x,y,7.5*r,.5,.5,0,1,c.right);
+        if(i<26)skillFrame(skills.step,c.pose*53+i,x,y,7.5*r,.5,.5,0,alpha*.81*skillTail(ageMs-130),c.right);
         break;
       case 'rebound': {
         // Follow the interpolated body until the server supplies the impact point.
         const follow = frame.tick-c.start < 5;
         if (!follow) drawShock(tick-c.start-5,x,y,86.4*scale,alpha);
-        skillFrame(skills.rebound,Math.floor(t*30),follow?cx:x,follow?cy:y,86.4*scale*44/19,.5,.5,0,1);
+        skillFrame(skills.rebound,i,follow?cx:x,follow?cy:y,86.4*scale*44/19,.5,.5,0,
+          alpha*(follow ? .62+Math.min(.3,t*1.2) : skillTail(ageMs-250,.38)));
         break;
       }
       case 'HU2': {
         const target = positions.get(c.target);
-        if (target) skillFrame(skills.plum,Math.floor(t*30),target.x,target.y,128*scale,.5,.5,0,alpha);
+        const hit = sealHits.get(c.owner)===c.target && !reducedMotion.matches;
+        if (target) skillFrame(skills.plum,i,target.x,target.y,128*scale,.5,.5,0,
+          alpha*(hit ? 1 : .72)*skillTail(ageMs-1000,.48));
         break;
       }
       case 'SU1':
         flurries.set(c.owner,c);
         if (t >= 2.5 && t < 3 && !specialPunches.has(c.owner))
-          skillFrame(skills.fist,Math.min(89,Math.floor(t*30)),cx,cy,240*scale,.25,.5,c.angle,alpha);
+          skillFrame(skills.fist,Math.min(89,i),cx,cy,240*scale,.25,.5,c.angle,alpha*(.58+.76*(t-2.5)));
         break;
       case 'SU1Finish':
         flurries.set(c.owner,c);
-        if (t < .7) skillFrame(skills.fist,90+Math.floor(t*30),x,y,160*scale,.25,.5,c.angle,alpha*.48);
+        if (t < .7) skillFrame(skills.fist,90+i,x,y,160*scale,.25,.5,c.angle,alpha*.54*skillTail(ageMs,.32));
         break;
       case 'SU2':
-      case 'TU2':
-        if (owner && t < (c.kind==='SU2' ? 4 : 3))
-          skillFrame(c.kind==='SU2'?skills.gold:skills.mint,Math.floor(t*16),cx,cy+r,4*r,.5,53/60,0,.95);
+      case 'TU2': {
+        const gold = c.kind==='SU2';
+        const pulse = gold && healingAuras.get(c.owner)>=c.start && !reducedMotion.matches;
+        if (owner && t < (gold ? 4 : 3))
+          skillFrame(gold?skills.gold:skills.mint,Math.floor(t*16),cx,cy+r,4*r,.5,53/60,0,
+            alpha*(pulse ? 1 : .64));
         break;
+      }
       case 'TU1':
-        if (t < 1.2) skillFrame(skills.fan,Math.floor(t*24),cx,cy,360*scale,.5,.68,0,alpha);
+        if (t < 1.2) skillFrame(skills.fan,Math.floor(t*24),cx,cy,360*scale,.5,.68,0,alpha*(.62+.28*t));
         break;
       case 'TU3':
-        if (t < .6) skillFrame(skills.rain,Math.floor(t*25),cx,cy,360*scale,.5,.68,0,alpha);
+        if (t < .6) skillFrame(skills.rain,Math.floor(t*25),cx,cy,360*scale,.5,.68,0,alpha*(.56+.6*t));
         break;
       case 'TU3Burst':
-        if (t < 1.95) skillFrame(skills.rain,15+Math.floor(t*24),x,y,360*scale,.5,.68,0,alpha);
+        if (t < 1.95) skillFrame(skills.rain,15+Math.floor(t*24),x,y,360*scale,.5,.68,0,alpha*skillTail(ageMs,.3));
+        skillContact(x,y,r,'#67f3c0',ageMs,alpha);
         break;
     }
   }
@@ -1506,7 +1631,7 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
   const index = Math.max(0, Math.floor((age - fist.travel) * 16 / fist.fade));
   if (frame.phase === 'battle') {
     const angle = s.angle*Math.PI/180;
-    const power = 0.86*Math.min(1,(fist.travel+fist.fade-age)/fist.fade);
+    const power = (crowded ? .52 : .86)*Math.min(1,(fist.travel+fist.fade-age)/fist.fade);
     const radius = fist.width/2 + 22;
     const distance = length/scale;
     const samples = Math.max(1,Math.ceil(distance/radius));
@@ -1519,7 +1644,7 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
   ctx.translate(ox + s.x * scale, oy + s.y * scale);
   ctx.rotate((s.angle + 180) * Math.PI / 180);
   ctx.imageSmoothingEnabled = false;
-  ctx.globalAlpha = crowded ? 0.75 : 1;
+  ctx.globalAlpha = (crowded ? .65 : 1)*Math.min(1,(fist.travel+fist.fade-age)/Math.max(1,fist.fade*.7));
   ctx.drawImage(thrust, index%4*224 + 3, Math.floor(index/4)*128, 219, 128, -length, -height/2, length, height);
   ctx.restore();
   return true;
@@ -1535,7 +1660,7 @@ function drawBlade(sheet,x,y,angle,reach,sweep,crowded) {
   ctx.translate(x,y);
   ctx.rotate(angle);
   ctx.imageSmoothingEnabled = false;
-  ctx.globalAlpha = crowded ? 0.58 : 1;
+  ctx.globalAlpha = (crowded ? .52 : 1)*Math.min(1,(1-sweep)*2.4);
   ctx.drawImage(sheet, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
   ctx.restore();
 }
@@ -1599,7 +1724,7 @@ function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positio
       // The first frames sweep from the lower right towards the top of the arc.
       const angle = slash.angle + 0.93 - Math.min(1,sweep*4)*1.42;
       lighting.add(fire,slash.x+Math.cos(angle)*reach*0.68,slash.y+Math.sin(angle)*reach*0.68,
-        reach*1.07,0.9*Math.min(1,(1-sweep)*1.6));
+        reach*1.07,(slash.strong ? 1 : crowded ? .36 : .72)*Math.min(1,(1-sweep)*1.6));
     }
     drawBlade(sheet,ox + slash.x * scale,oy + slash.y * scale,slash.angle,reach*scale,sweep,crowded);
   }
@@ -1935,9 +2060,10 @@ function followWallLayout(players, positions, markers, now, w, h, top, r) {
 
 function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDetails, r, now) {
   // Reserve the painted sprite including its one-pixel source border.
-  const extra = Math.max(0, Math.ceil(r*34/32)-17);
+  const cell = Math.ceil(r*34/32)*2;
+  const extra = Math.max(0,cell/2-17);
   const bottom = h-46;
-  const cellHeight = hideDetails ? 34 : wall ? 58+2*extra : 48;
+  const cellHeight = hideDetails ? cell : wall ? 58+2*extra : 48;
   const offset = hideDetails ? 0 : wall ? 11 : 6;
   const tolerance = wall ? 0 : globalThis.phoneView.epsilon;
   const visible = players.filter(p=>{
@@ -1947,7 +2073,7 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   const primary = !wall && visible.find(p=>p.id===focusId);
   const taken = [];
   const rows = Math.max(1,Math.floor((bottom-top)/cellHeight));
-  const cellWidth = hideDetails ? 34 : wall ?
+  const cellWidth = hideDetails ? cell : wall ?
     Math.min(96,Math.floor(w/Math.ceil(visible.length/rows))) : 34;
   const cols = Math.max(1,Math.floor(w/Math.max(1,cellWidth)));
   const width = w/cols, height = (bottom-top)/rows;
@@ -2219,6 +2345,10 @@ function draw() {
   if ((wall || overview) && studio && !hideDetails && frame.phase==='battle' && living.length &&
       w>(wall ? 300 : 100) && h>top+(wall ? 180 : 110))
     ({scale,ox,oy}=studio.camera(living,world,frame.hazards,w,h,top,now));
+  const view=wall && studio && frame.phase==='battle' &&
+    studio.compose({scale,ox,oy},world,w,h,top,now,rules,
+      background.naturalWidth ? rules.width*background.naturalHeight/background.naturalWidth : rules.height);
+  if (view) ({scale,ox,oy}=view);
   if (frame.result && studio?.lastLens) {
     const lens=studio.lastLens;
     scale=lens.scale*Math.min(w/lens.w, (h-top-46)/(lens.h-lens.top-46));
@@ -2242,6 +2372,7 @@ function draw() {
     const width = rules.width * scale;
     const height = width * background.naturalHeight / background.naturalWidth;
     const y = oy + (rules.height * scale - height)/2;
+    ctx.imageSmoothingEnabled = width < background.naturalWidth;
     ctx.drawImage(background, ox, y, width, height);
     ctx.fillStyle = '#0b152733';
     ctx.fillRect(ox, y, width, height);
@@ -2265,9 +2396,27 @@ function draw() {
   } else if (!dense && !crowded) {
     r = wall ? Math.min(20,Math.max(16,scale*23)) : Math.min(18,Math.max(16,scale*18));
   }
-  // Keep the camera on the caster, but hide the body, shadow and labels until landing.
-  const visible = p => plumBlinks.get(p.id)?.kind !== 'HU3';
-  const players = wall && !plumBlinks.size ? frame.players : frame.players.filter(visible);
+  // Cull before packing. Otherwise the crowd grid moves off-camera actors
+  // back onto the board and the camera appears to drag them along.
+  const close=view?.amount || 0;
+  const visible = p => {
+    if (plumBlinks.get(p.id)?.kind==='HU3') return false;
+    if (!close) return true;
+    const at=positions.get(p.id);
+    return at.x>=0 && at.x<=w && at.y>=top && at.y<=h-46;
+  };
+  const players = wall && !close && !plumBlinks.size ? frame.players : frame.players.filter(visible);
+  if (wall && dense) {
+    // A small landscape canvas can have fewer native cells than survivors.
+    // Fit the largest even sprite size, including its 1 px atlas border.
+    const count=close ? players.reduce((n,p)=>n+(p.hp>0),0) : living.length;
+    r+=Math.round(11*close);
+    while (r>1) {
+      const cell=Math.ceil(r*34/32)*2;
+      if (Math.floor(w/cell)*Math.floor((h-top-46)/cell)>=count) break;
+      r--;
+    }
+  }
   if (!wall) players.sort((a,b) =>
     Number(b.id === focusId) - Number(a.id === focusId));
   const focusColor = frame.watching ? '#75d6ff' : '#ffdf47';
@@ -2302,7 +2451,7 @@ function draw() {
       ctx.strokeRect(0,-21.6*scale,162*scale,43.2*scale);
     }else if(skillRanges[cue.kind]){
       const radius=skillRanges[cue.kind];
-      if(denseSkills && cue.owner!==focusId && cue.kind!=='HU3')ctx.globalAlpha=.2;
+      if(denseSkills && cue.owner!==(view?.id || focusId) && cue.kind!=='HU3')ctx.globalAlpha=.2;
       ctx.beginPath();ctx.arc(center.x,center.y,radius*scale,0,Math.PI*2);ctx.stroke();
     }
     ctx.restore();
@@ -2313,7 +2462,7 @@ function draw() {
     const age=now-wind.start;
     if (age>=500) { feedback.winds.splice(i,1); continue; }
     skillFrame(wind.strong ? skills.strongWind : skills.wind,Math.floor(age*.03),ox+wind.x*scale,oy+wind.y*scale,
-      wind.reach*scale*(44/14),.5,.5,0,windOpacity);
+      wind.reach*scale*(44/14),.5,.5,0,feedback.windAlpha(wind,windOpacity));
   }
   for (const p of frame.players) {
     if (!p.hp || p.aim < 0) continue;
@@ -2330,7 +2479,6 @@ function draw() {
     ctx.restore();
   }
   const self = focus && frame.players.find(p => p.id === focusId);
-  const threats = drawHazards(ox,oy,scale,self);
   const reach = self?.reach||augments.get(self?.augment)?.reach;
   if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
@@ -2343,6 +2491,8 @@ function draw() {
   const span = Math.min(w-52,h-148);
   const swingWarning = drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positions);
   drawForceCombos(markers,ox,oy,scale,r,now,crowded);
+  // Telegraph boundaries stay over the decorative trails and under the fighters.
+  const threats = drawHazards(ox,oy,scale,self);
   for (const [id,impact] of impacts) if (now - impact.last >= impactMs) impacts.delete(id);
   for (const [id,cut] of attackPoses) if (now-cut.start >= cut.duration) attackPoses.delete(id);
   let posing = attackPoses.size > 0;
@@ -2474,7 +2624,9 @@ function draw() {
       // The shader's floor is 9.6 units below the head in a 50-unit square.
       const head = y-r-bodyEffectGap(p), floor = y+r-100*9.6/50;
       const drop = age < 2 ? 0 : age === 2 ? .36 : 1;
-      skillFrame(skills.poisonStrong,index,x,head+(floor-head)*drop,100,.5,.5,0,1);
+      const center=head+(floor-head)*drop;
+      skillFrame(skills.poisonStrong,index,x,center,100,.5,.5,0,1);
+      if (burst) skillContact(x,center,Math.min(16,r),'#b687ff',(age-3)*rules.tickMs+now-tickArrived,1);
     } else if (p.hp && p.poisonStage) {
       const index = (p.poisonStage-1)*16 + Math.floor(frame.tick/2)%16;
       skillFrame(skills.poison,index,x,y-r-bodyEffectGap(p)-14,28,.5,.5,0,1);
@@ -2548,7 +2700,7 @@ function draw() {
   }
   drawScent(players,markers || positions,r,true);
   drawPlumBlinks(tick,ox,oy,scale,crowded,true,markers);
-  feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
+  feedback.world(now,positions,markers,ox,oy,scale,r,self,dense,labels);
   for (const {text,font,color,half,cx,cy,primary,x,y,seal} of labels.reverse()) {
     if (!crowded && Math.abs(cx-x) > r) {
       const a = Math.atan2(cy-y,cx-x);
@@ -3232,6 +3384,14 @@ function update(state) {
       }
       enable(true);
       setMode(focus);
+      // Clear Mind shortens the existing defensive timer. Highlight its actual
+      // ready transition once, never the skill button press or a reconnection.
+      if (state.cards?.includes('H11') && previous?.phase==='battle' &&
+          previous.selfId===state.selfId && previous.guardReady>previous.tick &&
+          previous.guardReady<=state.tick && state.guardReady<=state.tick && !reducedMotion.matches) {
+        const ready=actions.querySelector('[data-mode="guard"] small');
+        ready.animate([{textShadow:'0 0 5px #ffda80',color:'#fff9ce'},{textShadow:'none'}],450);
+      }
       showAugment(focus.augment);
     }
   }

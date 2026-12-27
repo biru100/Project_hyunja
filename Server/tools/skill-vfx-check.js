@@ -251,7 +251,10 @@ try{
     await page.goto(mobile?game.url:game.screen.replace('ws:','http:').replace('/screen','/'));
     await page.waitForFunction(()=>frame && rules && background.naturalWidth &&
       Object.values(skills).every(s=>s.image.naturalWidth) && skills.scent.surface && skills.strongScent.surface);
-    await page.evaluate(()=>{ws.onmessage=null;frame=null;});
+    // The fixed-clock replay must also stop the live connection watchdog. Otherwise
+    // after six seconds of screenshots a reconnect can wipe the local punch tail.
+    await page.evaluate(()=>{stopped=true;ws.onmessage=null;ws.close();frame=null;});
+    let levels;
     const show=async (age,focus=1,watching=false)=>{
       const state=samples.get(age);
       let view=mobile?{...nearby(state,watching?{watching:focus}:state.players[focus-1]),
@@ -261,12 +264,12 @@ try{
         const names=Object.fromEntries(view.players.map(p=>[p.id,p.nickname]));
         view=decodeFrame(encodeFrame(view,{id:view.selfId},RULES),RULES,view,names);
       }
-      return page.evaluate(state=>{
+      const result=await page.evaluate(state=>{
         performance.now=()=>state.tick*rules.tickMs;
         update(state);
         if (!wall && awaitingEntrance) $('previewArena').click();
         if (!canvas.clientWidth) throw new Error('Skill replay needs a visible arena');
-        const draws=[];
+        const draws=[],levels={};
         const original=ctx.drawImage, badge=chargeIcon, ring=drawRing;
         drawRing=function(...args){
           if(args[3]==='#ffadc5')draws.push(['flank',1]);
@@ -282,6 +285,7 @@ try{
         };
         ctx.drawImage=function(image,x,y,w,h,...rest){
           const skill=Object.entries(skills).find(([,s])=>(s.surface || s.image)===image);
+          if(skill)(levels[skill[0]]??=[]).push(ctx.globalAlpha);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
           if(image===attack && whirls.size)draws.push(['blade'+draws.filter(([name])=>name.startsWith('blade')).length,
@@ -310,8 +314,10 @@ try{
           original.call(this,image,x,y,w,h,...rest);
         };
         try{draw()}finally{ctx.drawImage=original;chargeIcon=badge;drawRing=ring}
-        return Object.fromEntries(draws);
+        return {draws:Object.fromEntries(draws),levels};
       },view);
+      levels=result.levels;
+      return result.draws;
     };
     const screen = mobile?'phone':'wall';
     for(const age of [12,20,24,24,29,30,36,52]){
@@ -339,10 +345,14 @@ try{
       await page.screenshot({path:dir+'/active.png'});
     }
     assert.equal((await show(12,6)).rain,15);
+    const rainPeak=levels.rain[0];
     assert.equal((await show(16,6)).rain,19);
+    assert.ok(levels.rain[0]<rainPeak,'TU3 leaves a quieter tail at the origin');
     await page.screenshot({path:dir+'/burst-'+screen+'.png'});
     assert.equal((await show(23,4)).fan,27);
+    const pullPeak=levels.fan[0];
     assert.equal((await show(24,4)).fan,28);
+    assert.ok(levels.fan[0]<pullPeak,'TU1 clears the center for the final spray');
     assert.equal((await show(30,4)).fan,36);
     assert.ok(!('fan' in await show(40,4)));
     assert.equal((await show(54)).fist,81);
@@ -398,6 +408,7 @@ try{
     await show(900); // Establish this group's positions before the first cut.
     await show(908);
     assert.deepEqual(await show(911),{blink0:15,blink1:74,blink2:134,blink3:193});
+    assert.ok(levels.blink.slice(0,3).every(alpha=>alpha<levels.blink[3]),'Only the latest HU3 cut leads');
     await page.screenshot({path:dir+'/blink-'+screen+'.png'});
     assert.deepEqual(await show(914),{blink0:258,blink1:19,blink2:79,blink3:138,blink4:198,blink5:330});
     await show(925);
@@ -410,9 +421,14 @@ try{
       assert.deepEqual(await veil(6),layers(153));
       if(!watching) await page.screenshot({path:dir+'/veil-'+screen+'.png'});
       assert.deepEqual(await veil(8),{...layers(116),parry0:[0,180]});
+      const activeVeil=levels.veilFront[0];
       if(!watching) await page.screenshot({path:dir+'/parry-'+screen+'.png'});
       const triple={...layers(15),parry0:[3,180],parry1:[0,180],parry2:[0,0]};
       assert.deepEqual(await veil(10),triple);
+      assert.ok(levels.parry[1]>levels.parry[0]);
+      assert.ok(levels.parry[2]>levels.parry[0]+levels.parry[1],'Last parry leads even over two stacked contacts');
+      assert.ok(levels.veilFront[0]<activeVeil,'Spent veil recedes behind the last parry');
+      if(!watching)await page.screenshot({path:dir+'/parry-final-'+screen+'.png'});
       assert.deepEqual(await veil(10),triple);
       assert.deepEqual(await veil(26),layers(39));
       assert.deepEqual(await veil(40),layers(60));
@@ -480,6 +496,7 @@ try{
       assert.deepEqual(await quick(3),{quickFist:3});
       assert.deepEqual(await quick(3),{quickFist:3});
       if(!watching && focus===1)await page.screenshot({path:dir+'/quick-'+screen+'.png'});
+      assert.equal(samples.get(1209).swings.length,0); // Last frame comes from the saved release.
       assert.deepEqual(await quick(9),{quickFist:12});
       assert.deepEqual(await quick(10),{});
       await page.evaluate(()=>{frame=null;});
@@ -595,6 +612,10 @@ try{
       assert.equal(enhanced.palm,27);
       assert.equal(enhanced.shock0,0);
       assert.equal(enhanced.wallImpact,undefined);
+      const palmPeak=levels.palm[0];
+      if(!watching)await page.screenshot({path:dir+'/palm-'+screen+'.png'});
+      assert.equal((await show(7211,2,watching)).palm,36);
+      assert.ok(levels.palm[0]<palmPeak,'S11 palm impression fades without moving');
       for(const age of [5,7,7,13,14]){
         const normal=await show(7400+age,2,watching);
         assert.equal(normal.wallImpact,age<14 ? 13+Math.floor((age-5)*1.5) : undefined);
@@ -635,6 +656,56 @@ try{
       return points;
     });
     assert.deepEqual(centers,[[53,20],[714,450],[714,450]]);
+
+    // A wall impact may be fully absorbed. The compact phone cue intentionally
+    // lacks the owner. Check the world stamp, not a hit number or a moving actor.
+    await show(7205,2);
+    const contact=()=>page.evaluate(()=>{
+      const saved=frame, fill=ctx.fillRect, image=ctx.drawImage;
+      const point=frame.cues.find(c=>c.kind==='S11');
+      const positions=new Map([[1,{x:50,y:50}],[2,{x:80,y:20}]]);
+      const shots=[];
+      ctx.save();
+      ctx.resetTransform();
+      try {
+        const start=frame.tick;
+        const cues=[point,{kind:'SU2',owner:1,start},{kind:'HU2',owner:1,target:2,start}];
+        for(const [ms,value] of [[0,0],[0,5],[65,5],[80,5]]){
+          frame={...saved,cues,walls:[],feedback:[
+            {owner:1,target:1,tick:start,kind:'SU2',value},
+            {owner:1,target:2,tick:start,kind:'HU2',value}
+          ]};
+          const sample={};
+          ctx.fillRect=()=>{
+            const {e,f}=ctx.getTransform();
+            sample.dot=[e,f];
+          };
+          ctx.drawImage=img=>{
+            if(img===skills.palm.image)sample.palm=ctx.globalAlpha;
+            if(img===skills.gold.image)sample.gold=ctx.globalAlpha;
+            if(img===skills.plum.image)sample.plum=ctx.globalAlpha;
+          };
+          drawSkills(positions,10,20,1,16,false,tickArrived+ms);
+          shots.push(sample);
+        }
+      }finally{ctx.restore();ctx.fillRect=fill;ctx.drawImage=image;frame=saved;}
+      return shots;
+    });
+    const [empty,confirmed,held,late]=await contact();
+    assert.deepEqual(empty.dot,[750,470]);
+    assert.deepEqual(confirmed.dot,held.dot);
+    assert.deepEqual(held.dot,[750,470]);
+    assert.equal(late.dot,undefined);
+    for(const layer of ['gold','plum']){
+      assert.ok(confirmed[layer]>empty[layer]);
+      assert.equal(late[layer],empty[layer]);
+    }
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const [still,pulse]=await contact();
+    assert.equal(still.dot,undefined);
+    assert.ok(still.palm>0);
+    assert.deepEqual(pulse,still);
+    await page.emulateMedia({reducedMotion:'no-preference'});
 
     // Reuse the renderer and camera, including the phone's real two-tick codec.
     const windMatch=new Match();
@@ -749,7 +820,7 @@ try{
     assert.ok(same,'Skill'+name+' differs from the Unity sheet');
   }
   assert.deepEqual(errors,[]);
-  console.log('Verified 39 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot and parity with the Unity sheets');
+  console.log('Verified 39 WebP sheets including Poison Wind, five Shaolin effects, Rebound, Mountain Break Fist, Diamond Body, Quick Fist, Hundred Step Fist, Plum Afterimage, Whirlwind Sword, Qi Guard, Sword Veil and three parries, burst/finisher frames, expiry, camera cut, repeated snapshot, contact timing, fading layers, reduced motion and parity with the Unity sheets');
 }finally{
   await browser?.close();
   game.close();
