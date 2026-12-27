@@ -252,7 +252,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     }
   }
 
-  async function manage({action,round,playerId,required = match.required}) {
+  async function manage({action,round,playerId,target,required = match.required}) {
     if (action !== 'status' && (rotating || round !== adminRound)) return null;
     if (action === 'open') {
       if (!standby) return null;
@@ -278,7 +278,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     } else if (action === 'start' || action === 'startWithBots') {
       if (standby || match.result || displayedResult) return null;
       const now = performance.now();
-      const started = action === 'startWithBots' ? room.startWithBots(now) : room.start(now);
+      const started = action === 'startWithBots' ? room.startWithBots(now,target) : room.start(now);
       if (!started) return null;
       broadcast();
     } else if (action === 'next' && roomNumber) {
@@ -427,7 +427,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
               room.fillWithBots();
             }
             if (message?.type === 'startWithBots' && message.key === key && !rotating) {
-              if (room.startWithBots(performance.now())) broadcast();
+              if (room.startWithBots(performance.now(),message.target)) broadcast();
             }
             if (message?.type === 'start' && message.key === key && !rotating) {
               if (room.start(performance.now(), allowBots ? message.botPlan : undefined)) broadcast();

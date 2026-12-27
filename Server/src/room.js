@@ -105,8 +105,13 @@ export class Room {
     if (this.waiting && this.match.fullRoster) this.fillBots = true;
   }
 
-  startWithBots(now) {
-    if (!this.waiting || this.fillBots || this.roster.length >= this.match.required) return false;
+  startWithBots(now, target) {
+    const count = this.roster.length;
+    const seats = count < this.match.required ? this.match.required : RULES.capacity;
+    if (!this.waiting || this.fillBots || count >= seats) return false;
+    // Reject stale confirmations instead of silently changing the requested game size.
+    if (target !== undefined && target !== seats) return false;
+    this.botTarget = seats;
     this.fillBots = true;
     this.randomBots = true;
     return this.start(now);
@@ -268,7 +273,7 @@ export class Room {
       member.player = this.match.join(member);
       Object.assign(member.player, member.loadout, {online:member.online, skillCasts:member.online ? [] : null});
     }
-    if (this.fillBots) this.match.fillWithBots(this.nextId, this.randomBots);
+    if (this.fillBots) this.match.fillWithBots(this.nextId, this.randomBots, this.botTarget);
     if (this.fillBots && !roster.length) {
       this.prepareBots();
       new ZoneSelection().place(this.match.players, this.match.random);
@@ -293,7 +298,7 @@ export class Room {
       state.remaining = this.waiting ? 0 : Math.max(1, Math.ceil((this.deadline - now) / 1000));
       state.notice = this.notice;
       state.roster = roster.map(({id, nickname, online}) => ({id, nickname, online}));
-      state.bots = this.fillBots ? Math.max(0, this.match.required - roster.length) : 0;
+      state.bots = this.fillBots ? Math.max(0, (this.botTarget ?? this.match.required) - roster.length) : 0;
       state.count = roster.length + state.bots;
     }
     if (this.selectionEnd !== null) {

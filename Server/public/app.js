@@ -139,6 +139,10 @@ let ws, rules, me, roomKey, info, nicknames = {}, frame, seq = 0, confirmed = 0,
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
 
+function botTarget(state) {
+  return state.count < state.required ? state.required : rules.capacity;
+}
+
 function label(id, value) {
   if ($(id).textContent !== String(value)) $(id).textContent = value;
 }
@@ -620,7 +624,7 @@ if (wall) {
   });
   $('startWithBots').addEventListener('click', () => {
     if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN)
-      ws.send(JSON.stringify({type:'startWithBots', key:roomKey}));
+      ws.send(JSON.stringify({type:'startWithBots', key:roomKey, target:botTarget(frame)}));
   });
   $('start').addEventListener('click', () => {
     if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN) {
@@ -2842,7 +2846,8 @@ function showWall(state) {
   $('botSetup').hidden = !allowBots || !waiting || state.bots !== rules.capacity;
   if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
-  $('startWithBots').hidden = !roomKey || !waiting || state.count >= state.required;
+  $('startWithBots').hidden = !roomKey || !waiting || state.count >= rules.capacity;
+  if (waiting) label('startWithBots', botTarget(state) + '명까지 봇을 채워서 시작');
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');

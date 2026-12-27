@@ -111,6 +111,9 @@ async function manage(request,env) {
     if (action === 'open' || action === 'next') {
       if (!Number.isInteger(required) || required < 2 || required > 150) return empty(400);
       payload.required = required;
+    } else if (action === 'startWithBots' && input.target !== undefined) {
+      if (!Number.isInteger(input.target) || input.target < 2 || input.target > 150) return empty(400);
+      payload.target = input.target;
     } else if (action === 'kick') {
       if (!Number.isSafeInteger(playerId) || playerId <= 0) return empty(400);
       payload.playerId = playerId;
