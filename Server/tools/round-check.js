@@ -48,6 +48,8 @@ try {
   assert.equal(url,game.url);
   for (const [i, phone] of phones.entries()) {
     await phone.goto(url);
+    assert.equal(await phone.locator('#plan, #planHint, #planDone').count(),0);
+    assert.ok(await phone.locator('#strategyPanel').isHidden());
     await phone.fill('#nickname','참가자'+(i+1));
     await phone.fill('#victoryLine','오늘의 승자 '+(i+1));
     await see(wall,'#roster','참가자'+(i+1));
@@ -80,12 +82,13 @@ try {
   await see(late,'#stage','관전 대기실');
   await see(late,'#countdown','관전 대기');
   await see(late,'#editing','진행시간');
-  assert.equal(await late.locator('#plan').isHidden(),true);
+  assert.ok(await late.locator('#strategyPanel').isHidden());
   assert.ok(await late.locator('#nickname').isHidden());
   await capture(wall,'countdown');
   await a.waitForSelector('#picker[open]');
   await capture(wall,'selection');
   await a.waitForSelector('[data-mode=evade]:enabled',{timeout:92000});
+  assert.equal(await a.getAttribute('[data-mode=attack]','aria-pressed'),'true');
   await Promise.all(phones.map((phone,i) =>
     phone.locator('[data-mode=' + ['guard','attack','attack','attack'][i] + ']').tap()));
   for (const viewer of [empty,late]) {
@@ -192,11 +195,7 @@ try {
   assert.equal(await a.inputValue('#victoryLine'),'');
   assert.ok(await a.locator('.records').isHidden());
   assert.ok(await a.locator('#strategyPanel').isHidden());
-  await a.tap('#plan');
-  await a.tap('[data-mode=guard]');
-  await see(a,'#current','예약');
-  await a.tap('#planDone');
-  assert.ok(await a.locator('#strategyPanel').isHidden());
+  assert.ok(await a.locator('[data-mode=guard]').isDisabled());
   await a.fill('#nickname','');
   await see(wall,'#joined','참가 확정 3명');
   await a.reload();
