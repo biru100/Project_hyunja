@@ -67,10 +67,10 @@
 @container feed (height < 95px) {
   #feed h2 {display:none}
   #feed #stories {margin-top:0}
-  #stories div {padding:0}
+  #feed #stories div {padding:0}
 }
 @container feed (height < 46px) {
-  #feed #stories div {display:flex;gap:6px;align-items:center}
+  #feed #stories div:first-child {display:flex;gap:6px;align-items:center}
   #stories b {flex:none}
 }
 @container feed (height < 24px) {
@@ -169,6 +169,36 @@
   #desk:has(#standings li:nth-child(7)) #standings li {min-height:3.25vh}
   #desk:has(#standings li:nth-child(7)) #schoolCounts {margin-top:0}
   #desk:has(#standings li:nth-child(7)) .schools h2 {display:none}
+}
+/* A 16:9 projection may have much less usable height than the display. */
+@media (min-width:761px) {
+  .wall.live aside { container:sidebar / size }
+}
+@container sidebar (height < 840px) {
+  .wall.live #desk { gap:8px }
+  .wall.live #desk>div { padding:8px 12px }
+  .wall.live #desk:has(#standings li:nth-child(7)) #standings li { min-height:4.2cqh; font-size:15px }
+  .wall.live #desk #schoolCounts b { font-size:23px }
+  .wall.live #invite { grid-template-columns:min(16cqh,42%) 1fr }
+}
+@container sidebar (height < 610px) {
+  .wall.live #desk { gap:5px }
+  .wall.live #desk>div { padding:5px 9px }
+  .wall.live #desk h2 { font-size:14px }
+  .wall.live #desk:has(#standings li:nth-child(7)) #standings li { min-height:22px; font-size:13px }
+  .wall.live #desk .schools h2 { display:none }
+  .wall.live #desk #schoolCounts { margin-top:0 }
+  .wall.live #invite { padding:6px }
+}
+@container sidebar (height < 480px) {
+  .wall.live #desk { gap:3px }
+  .wall.live #desk>div { padding:3px 6px }
+  .wall.live #desk #standings { margin-top:2px }
+  .wall.live #desk:has(#standings li:nth-child(7)) #standings li { min-height:18px; line-height:1.1 }
+  .wall.live #desk #standings b::after { width:1em; height:1em }
+  .wall.live #desk #schoolCounts b { display:inline; margin-left:3px; font-size:15px }
+  .wall.live #desk #support { font-size:13px; padding-block:2px }
+  .wall.live #invite { padding:3px 6px; row-gap:0 }
 }
 @media(max-width:1120px) {
   .live .brand h1,.live #connection.online {display:none}

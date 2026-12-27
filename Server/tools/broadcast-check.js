@@ -60,8 +60,11 @@ try {
           await page.setViewportSize({width:1366,height:768});
         }
         if(count===8) {
-          await page.setViewportSize({width:1024,height:640});
-          await shot('small');
+          for(const [width,height] of [[800,600],[960,540],[1024,640],[1024,768],[1280,960],[1440,900],[1600,1200]]){
+            await page.setViewportSize({width,height});
+            await shot(height===640?'small':'final-eight-'+width+'x'+height);
+            assert.ok(await page.locator('#stories').isVisible(),'battle feed '+width+'x'+height);
+          }
           await page.setViewportSize({width:1366,height:768});
         }
         seen.add(count);
@@ -84,7 +87,9 @@ try {
   for(const reason of ['draw','health']){
     const result={winner:reason==='draw'?0:2,nickname:'현자',reason,finalists:[{id:2,hp:19},{id:1,hp:reason==='draw'?19:14}]};
     await show({...snapshot(),result,broadcast:{}});
-    assert.match(await page.textContent('#verdict'),reason==='draw'?/동률/:/5 차 판정승/);
+    assert.equal(await page.textContent('#verdict'),'최종 판정');
+    assert.equal(await page.textContent('#winner'),reason==='draw'?'무승부':'현자 우승');
+    assert.equal(await page.locator('#outcome.draw').count(),reason==='draw'?1:0);
     assert.equal(await page.locator('#recapPlay').isHidden(),true);
     await show(waiting);
   }

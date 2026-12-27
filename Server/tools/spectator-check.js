@@ -70,15 +70,20 @@ try {
   assert.equal(await page.textContent('#countdown'),'관전 대기');
   match.tick=4940;
   await page.waitForFunction(()=>$('editing').textContent==='진행시간 4:07');
-  for (const [width,height] of [[1280,720],[360,800]]) {
+  for (const [width,height] of [[1280,720],[360,800],[320,568],[568,320],[640,360],[844,390],[932,430],[740,360]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(()=>document.fonts.ready);
-    assert.ok(await page.evaluate(()=>$('previewArena').getBoundingClientRect().top >= $('lobby').getBoundingClientRect().bottom));
+    assert.ok(await page.evaluate(()=>{
+      const button=$('previewArena'),r=button.getBoundingClientRect();
+      return r.top >= $('lobby').getBoundingClientRect().bottom && r.bottom<=innerHeight &&
+        document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;
+    }),'spectator entry '+width+'x'+height);
     await page.screenshot({path:dir+'late-'+width+'.png'});
   }
-  await page.setViewportSize({width:360,height:640});
   await page.tap('#previewArena');
+  await page.waitForSelector('main.live');
   await page.waitForFunction(()=>frame?.spectating && frame.broadcast.leaders?.length===5);
+  await page.setViewportSize({width:360,height:640});
   await next(51,'천하대전');
   await next(50,'강호의 고수');
   await next(17,'강호의 고수');
