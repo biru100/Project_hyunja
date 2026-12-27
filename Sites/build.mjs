@@ -41,6 +41,9 @@ for (const file of ['BG.webp','characters.png','attack.webp','attack-strong.webp
 }
 // Older PC bundles predate the portal and browser-room artwork.
 const publicDir = resolve(dir,'../Server/public');
+for (const file of ['ArenaGround.png','ArenaFence.png']) {
+  assets['/arena/'+file] = ['image/png',readFileSync(resolve(publicDir,file)).toString('base64'),true];
+}
 for (const file of readdirSync(publicDir).filter(file=>/^UI_\w+\.webp$/.test(file))) {
   assets['/arena/'+file] ??= ['image/webp',readFileSync(resolve(publicDir,file)).toString('base64'),true];
 }
@@ -122,7 +125,7 @@ if (publish) {
 const bundle = read('worker.mjs') + '\nconst assets = ' + JSON.stringify(assets) +
   ";\nfor(const path of Object.keys(assets)) if(path.startsWith('/arena/') && !path.endsWith('.js') && !path.endsWith('.css')) assets[path.replace('/arena/','/web/')]=assets[path];" +
   // Reuse the same image bytes on the landing page without doubling the bundle size.
-  ";\nfor (const path of ['/BG.webp','/characters.png']) assets[path] = assets['/arena'+path];" +
+  ";\nfor (const path of ['/BG.webp','/characters.png','/ArenaGround.png','/ArenaFence.png']) assets[path] = assets['/arena'+path];" +
   '\nexport default {fetch:(request,env)=>handle(request,env,assets)};\n';
 writeFileSync(resolve(out,'worker/index.js'),bundle);
 copyFileSync(resolve(out,'worker/index.js'),resolve(out,'dist/server/index.js'));

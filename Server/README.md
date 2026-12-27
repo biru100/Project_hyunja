@@ -436,7 +436,7 @@ Unity에서 제공된 픽셀 셰이더를 초당 30프레임으로 캡처했다.
 
 ## 경기장 배경과 이동 범위
 
-웹은 `public/BG.webp`를, Unity는 같은 그림의 무손실 PNG인 `Assets/Resources/BG.png.bytes`를 사용한다. 웹 파일은 첫 입장 용량을 줄이려고 손실 WebP(품질 92)로 저장한다. 1080×600 그림을 1440×900 전장 너비에 맞추고 세로로 가운데 정렬한다. Unity 공용 화면은 전장 전체를 960×600 영역에 표시한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
+웹은 `public/ArenaGround.png`와 `public/ArenaFence.png`를, Unity는 같은 그림인 `Assets/Resources/BG.png.bytes`와 `Assets/Resources/ArenaFence.png.bytes`를 사용한다. 배경과 울타리에 같은 카메라 변환을 적용하고 캐릭터 위, 이름과 체력바 아래에 울타리를 그린다. 1080×600 그림을 1440×900 전장 너비에 맞추고 세로로 가운데 정렬한다. Unity 공용 화면은 전장 전체를 960×600 영역에 표시한다. 휴대폰과 관전 화면도 같은 전장 좌표계를 따라 확대한다.
 
 화면 UI 그림은 `public/UI_이름.webp`로 넣는다. `cwebp -lossless -m 6 원본.png -o UI_이름.webp`로 먼저 변환하고, 60KB를 넘으면 `cwebp -q 90 -m 6`으로 바꾼다. PNG 원본을 그대로 넣으면 휴대폰 첫 입장 용량이 크게 늘어난다. Unity용 PNG는 `Assets/Resources`에 따로 둔다.
 

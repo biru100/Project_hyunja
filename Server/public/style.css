@@ -422,7 +422,8 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
 #zoneTime { color:var(--amber) }
 #zoneClock { width:100%; height:6px; flex:none; accent-color:var(--amber) }
 #zoneMap { position:relative; width:100%; aspect-ratio:8/5; margin:auto; flex:none; container-type:inline-size;
-  border-radius:15px; overflow:hidden; background:#09182b var(--arena-bg,url('BG.webp')) center/contain no-repeat }
+  border-radius:15px; overflow:hidden; background:var(--arena-fence,url('ArenaFence.png')) center/contain no-repeat,
+    #09182b var(--arena-bg,url('ArenaGround.png')) center/contain no-repeat }
 .wall #zoneMap { width:min(100%,108cqh) }
 @container (max-height:490px) {
   .wall #zoneMap { width:min(100%,99cqh) }
@@ -958,7 +959,8 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone:has(#previewArena:not([hidden])) { grid-template-rows:auto 1fr 1fr }
 #arenaPreview { width:min(94vw,100dvh,880px); background:var(--panel); color:#562c14; text-align:center; border:4px double #b67732; padding:16px }
 #arenaPreview::backdrop { background:#031b24d9 }
-#arenaPreview [role=img] { width:100%; aspect-ratio:16/9; margin:14px auto; background:#152b30 url("BG.webp") center/contain no-repeat; border:2px solid #874a1b }
+#arenaPreview [role=img] { width:100%; aspect-ratio:16/9; margin:14px auto; background:var(--arena-fence,url('ArenaFence.png')) center/contain no-repeat,
+    #152b30 var(--arena-bg,url('ArenaGround.png')) center/contain no-repeat; border:2px solid #874a1b }
 #arenaPreview form { margin-top:12px }
 #arenaPreview p { color:#56331f }
 .phone #lobby #hairOptions button { display:grid; justify-items:center; justify-content:center; align-content:center }

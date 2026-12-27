@@ -1,4 +1,4 @@
-// BG.webp, clockwise in source pixels. The outline follows the inside of the
+// ArenaGround.png, clockwise in source pixels. The outline follows the inside of the
 // railings and closes the stair openings. Flat ends keep fighters clear of posts.
 const outline = [
   [104,298], [500,82], [612,82], [1000,298], [590,540], [500,540], [104,330]

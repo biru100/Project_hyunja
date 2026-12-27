@@ -22,7 +22,7 @@ function loadImage(file, onload = draw) {
     image.onerror = () => {
       image.onerror = null;
       image.src = '/' + file;
-      const css = file === 'characters.png?v=23' ? '--characters' : file === 'BG.webp' ? '--arena-bg' : null;
+      const css = file === 'characters.png?v=23' ? '--characters' : file === 'ArenaGround.png' ? '--arena-bg' : file === 'ArenaFence.png' ? '--arena-fence' : null;
       if (css) document.documentElement.style.setProperty(css,'url("/' + file + '")');
     };
   }
@@ -30,7 +30,8 @@ function loadImage(file, onload = draw) {
   return image;
 }
 
-const background = loadImage('BG.webp');
+const background = loadImage('ArenaGround.png');
+const arenaFence = loadImage('ArenaFence.png');
 // Atlas rows from the top. Row 0 is the base sage.
 const appearances = {
   shaolin: {0:1, 1:11, 2:2},
@@ -2375,13 +2376,15 @@ function draw() {
     const amplitude = 3 * shake.strength * (1 - t) ** 2;
     ctx.translate(amplitude * Math.cos(t * 4 * Math.PI), amplitude * Math.sin(t * 3 * Math.PI));
   }
+  let arenaRect;
   if (background.naturalWidth) {
     // Fit to the world, then follow the same camera as the fighters, even on a phone.
     const width = rules.width * scale;
     const height = width * background.naturalHeight / background.naturalWidth;
     const y = oy + (rules.height * scale - height)/2;
     ctx.imageSmoothingEnabled = width < background.naturalWidth;
-    ctx.drawImage(background, ox, y, width, height);
+    arenaRect = [ox, y, width, height];
+    ctx.drawImage(background, ...arenaRect);
     ctx.fillStyle = '#0b152733';
     ctx.fillRect(ox, y, width, height);
   }
@@ -2516,6 +2519,7 @@ function draw() {
   ctx.lineWidth = 3;
   ctx.lineJoin = 'round';
   const labels = wall || studio?.duel || markers || hideDetails ? [] : phoneLabels(players, positions, focusId, r, w, h, top, focusColor);
+  const overlays = [];
   const baseRadius = r;
   for (const p of wall ? players : players.reverse()) {
     const hit = impacts.get(p.id);
@@ -2649,6 +2653,16 @@ function draw() {
       ctx.stroke();
       ctx.restore();
     }
+    overlays.push({p,mark,x,y,r,color});
+  }
+  // The fence shares the ground camera, while tags stay above every body.
+  if (arenaRect && arenaFence.naturalWidth) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = arenaRect[2] < arenaFence.naturalWidth;
+    ctx.drawImage(arenaFence, ...arenaRect);
+    ctx.restore();
+  }
+  for (const {p,mark,x,y,r,color} of overlays) {
     if (p.hp) studio?.mark(ctx,p,x,y,r);
     if (hideDetails && !studio?.duel && (wall || p.id!==focusId)) continue;
     const head = y-r-effectGap(p);
