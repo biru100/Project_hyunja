@@ -19,11 +19,11 @@ const skillSheets = ['PoisonWind','PoisonWindStrong','PoisonStack','PoisonStackS
 const soundBanks = Object.values(JSON.parse(readFileSync(new URL('../public/sfx.json', import.meta.url), 'utf8')));
 const previews = cards.map(c=>'previews/'+c.id+'.webp')
   .filter(file=>existsSync(new URL('../public/'+file,import.meta.url)));
-const uiImages = readdirSync(new URL('../public/', import.meta.url)).filter(file => /^UI_\w+\.png$/.test(file));
+const uiImages = readdirSync(new URL('../public/', import.meta.url)).filter(file => /^UI_\w+\.webp$/.test(file));
 const pages = new Map([
   ['/HyeanGungseo-Regular.woff2',['HyeanGungseo-Regular.woff2','font/woff2']],
   ['/HyeanGungseo-OFL.txt',['HyeanGungseo-OFL.txt','text/plain']],
-  ...uiImages.map(file => ['/' + file, [file, 'image/png']]),
+  ...uiImages.map(file => ['/' + file, [file, 'image/webp']]),
   ...previews.map(file=>['/'+file,[file,'image/webp']]),
   ...soundBanks.map(({file}) => [file,[file.slice(1),'audio/mpeg']]),
   ['/music.js', ['music.js', 'text/javascript']],

@@ -457,10 +457,10 @@ dd { font-weight:700; font-size:18px; margin:2px 0 0 }
   --edge:#b98648; --hot:#a32414; --sky:#204c70;
   --writing:HyeanGungseo,Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif;
   --display:var(--writing);
-  --handles:url("UI_C03_Handle_Original_2x.png"); --scroll-paper:url("UI_C03_Paper_Original_2x.png");
-  --land:url("UI_C01_Landscape_Source_1x.png");
-  --sheet:url("UI_C01_Paper_Source_1x.png");
-  --logo:url("UI_C01_Logo_Original_2x.png");
+  --handles:url("UI_C03_Handle_Original_2x.webp"); --scroll-paper:url("UI_C03_Paper_Original_2x.webp");
+  --land:url("UI_C01_Landscape_Source_1x.webp");
+  --sheet:url("UI_C01_Paper_Source_1x.webp");
+  --logo:url("UI_C01_Logo_Original_2x.webp");
   --panel:#ffe9bc var(--sheet) center 26%/142% auto;
   background:#143f40;
 }
@@ -483,21 +483,21 @@ header { background:#fff1ccdb }
 #link,.log #hit,#botSetup,#fill,#roomCode,.wall #roomCodePanel { color:var(--sea) }
 #closed strong,#closed p,#reason,#leaders b,#leaders strong { color:#593717 }
 #start,#startWithBots,#next,#openCredits {
-  border:0; background:transparent url("UI_W06_Start_Default_1x.png") center/100% 100% no-repeat;
+  border:0; background:transparent url("UI_W06_Start_Default_1x.webp") center/100% 100% no-repeat;
   font:20px var(--display); color:#51371e; min-height:50px
 }
-#start:disabled { background:transparent url("UI_W06_Start_Disabled_1x.png") center/100% 100% no-repeat; color:#645847 }
-#openCredits { background-image:url("UI_S05_School_Default_2x.png"); width:100px; min-height:46px; font-size:16px }
+#start:disabled { background:transparent url("UI_W06_Start_Disabled_1x.webp") center/100% 100% no-repeat; color:#645847 }
+#openCredits { background-image:url("UI_S05_School_Default_2x.webp"); width:100px; min-height:46px; font-size:16px }
 #credits { background:var(--panel); color:var(--ink); border:4px double var(--edge) }
 #credits button,#later,#fill,#botSetup {
-  width:100%; border:none; background:transparent url("UI_S04_Arena_Default_2x.png") center/156px 38px no-repeat;
+  width:100%; border:none; background:transparent url("UI_S04_Arena_Default_2x.webp") center/156px 38px no-repeat;
   min-height:44px; padding:5px 14px 5px 0; color:#fff4ce; font:16px var(--display)
 }
 #credits button { background-size:116px 39px; padding-right:11px }
 #fill,#botSetup { background-size:min(100%,232px) 42px; padding-right:22px; font-size:14px }
 #profile { background:transparent; border:0; color:#795129 }
 #profile input {
-  background:transparent url("UI_L03_Input_Default_2x.png") left center/100% 100% no-repeat;
+  background:transparent url("UI_L03_Input_Default_2x.webp") left center/100% 100% no-repeat;
   border:0; border-radius:0; color:#402b1a; padding:12px 14% 12px 7%; font:700 16px var(--writing)
 }
 #profile input::placeholder { color:#938577; font-size:clamp(11px,3vw,14px); opacity:.9 }
@@ -514,7 +514,7 @@ header { background:#fff1ccdb }
 /* The scroll's corner caps stay fixed while the paper fills the panel. */
 #picker,#appearance {
   color:var(--ink); background:transparent; border:22px solid transparent;
-  border-image:url("UI_S01_Scroll_Portrait_2x.png") 48 fill stretch;
+  border-image:url("UI_S01_Scroll_Portrait_2x.webp") 48 fill stretch;
   padding:8px 0; border-radius:0
 }
 #picker { width:min(352px,96vw); max-height:94dvh }
@@ -529,9 +529,9 @@ header { background:#fff1ccdb }
   border-left-width:4px; box-shadow:0 2px 1px #6e3c172e
 }
 #sects button { padding-left:60px; min-height:60px }
-#sects [data-choice=hwasan] { --emblem:url("UI_S03_Emblem_Hwasan_2x.png"); --size:32px }
-#sects [data-choice=shaolin] { --emblem:url("UI_S03_Emblem_Shaolin_2x.png") }
-#sects [data-choice=tang] { --emblem:url("UI_S03_Emblem_Tang_2x.png") }
+#sects [data-choice=hwasan] { --emblem:url("UI_S03_Emblem_Hwasan_2x.webp"); --size:32px }
+#sects [data-choice=shaolin] { --emblem:url("UI_S03_Emblem_Shaolin_2x.webp") }
+#sects [data-choice=tang] { --emblem:url("UI_S03_Emblem_Tang_2x.webp") }
 #sects button::before {
   content:""; position:absolute; top:50%; left:8px; transform:translateY(-50%);
   width:42px; height:42px; border-radius:50%; background:var(--emblem) center/var(--size,40px) no-repeat
@@ -543,9 +543,9 @@ header { background:#fff1ccdb }
 #choices button { font-family:var(--display); background:var(--card) center/100% 100% no-repeat; border:none }
 #choices button small,#sects button small { font-family:var(--writing); color:#413123 }
 #choices button:focus-visible,#choices button:hover { outline:2px solid var(--accent) }
-body { --card:url("UI_S07_AugmentHwasan_Default_2x.png"); --skill:url("UI_S05_School_HwasanConfirmed_2x.png"); --clan:var(--hot) }
-body[data-sect=shaolin] { --card:url("UI_S07_AugmentShaolin_Default_2x.png"); --skill:url("UI_S05_School_ShaolinConfirmed_2x.png"); --clan:var(--amber) }
-body[data-sect=tang] { --card:url("UI_S07_AugmentTang_Default_2x.png"); --skill:url("UI_S05_School_TangConfirmed_2x.png"); --clan:var(--sea) }
+body { --card:url("UI_S07_AugmentHwasan_Default_2x.webp"); --skill:url("UI_S05_School_HwasanConfirmed_2x.webp"); --clan:var(--hot) }
+body[data-sect=shaolin] { --card:url("UI_S07_AugmentShaolin_Default_2x.webp"); --skill:url("UI_S05_School_ShaolinConfirmed_2x.webp"); --clan:var(--amber) }
+body[data-sect=tang] { --card:url("UI_S07_AugmentTang_Default_2x.webp"); --skill:url("UI_S05_School_TangConfirmed_2x.webp"); --clan:var(--sea) }
 #choices button { --accent:var(--clan) }
 #picker.final-choice #choices button { box-shadow:inset 0 0 0 2px #ce9234 }
 @media (orientation:landscape) {
@@ -565,18 +565,18 @@ body[data-sect=tang] { --card:url("UI_S07_AugmentTang_Default_2x.png"); --skill:
 .actions button:active:enabled { transform:translateY(3px); box-shadow:inset 0 3px 6px #47270877 }
 .actions button::before { display:inline-block; content:""; width:1em; height:1em; margin-right:4px; vertical-align:-.12em; background:var(--icon) center/contain no-repeat }
 .actions button[aria-pressed=true]::before { filter:brightness(0) invert(1) }
-[data-mode=attack] { --icon:url("UI_H07_Icon_Attack_2x.png") }
-[data-mode=guard] { --icon:url("UI_H07_Icon_Guard_2x.png") }
-[data-mode=evade] { --icon:url("UI_H07_Icon_Dodge_2x.png") }
+[data-mode=attack] { --icon:url("UI_H07_Icon_Attack_2x.webp") }
+[data-mode=guard] { --icon:url("UI_H07_Icon_Guard_2x.webp") }
+[data-mode=evade] { --icon:url("UI_H07_Icon_Dodge_2x.webp") }
 #augment,#augment.chosen,#ultimate {
   background:var(--skill) center/100% 100% no-repeat;
   color:#fff5d1; padding:6px 21% 7px 0; min-height:54px; border:none; font:17px var(--display)
 }
-#ultimate:disabled { background-image:url("UI_S06_Ultimate_Used_2x.png"); color:white }
+#ultimate:disabled { background-image:url("UI_S06_Ultimate_Used_2x.webp"); color:white }
 .skills small { opacity:1; font-family:var(--writing); margin-top:1px }
 #health { background:var(--clan,#b13a21) }
 .track { background:#b6935966 }
-#outcome { background:#ffedc1 url("UI_R03_Result_Landscape_2x.png") center/cover; color:#233345 }
+#outcome { background:#ffedc1 url("UI_R03_Result_Landscape_2x.webp") center/cover; color:#233345 }
 #winner { color:#ffda72; font-family:var(--display); text-shadow:0 2px #633916; -webkit-text-stroke:3px #633916; paint-order:stroke fill }
 #leaders>div { background:#ffedceef; border-color:#ab7734 }
 #notice,.overlay,#hit { --sea:#88ffda; --amber:#ffdc8f; --hot:#ff9776; --sky:#95c7ff; --ink:#fff; --dim:#e0dccb }
@@ -600,7 +600,7 @@ body[data-sect=tang] { --card:url("UI_S07_AugmentTang_Default_2x.png"); --skill:
 #outcome small { color:#6e3614 }
 #outcome:not([hidden])::before {
   content:"勝"; display:grid; place-content:center; width:clamp(56px,15vh,140px); aspect-ratio:1;
-  background:url("UI_R04_Medallion_Gold_2x.png") center/contain no-repeat;
+  background:url("UI_R04_Medallion_Gold_2x.webp") center/contain no-repeat;
   font:900 clamp(29px,7vh,64px) var(--writing); color:#892f17; transform:rotate(-7deg); flex:none
 }
 #outcome.draw::before { content:"和" }
@@ -617,7 +617,7 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone:has(#lobby:not([hidden])) { background:none; margin:auto; min-height:100dvh; gap:6px; padding:8px 10px 14px }
 .phone #lobby,.wall #lobby,.phone #picker,#picker {
   border:22px solid transparent; border-radius:0;
-  border-image:url("UI_S01_Scroll_Portrait_2x.png") 48 fill stretch;
+  border-image:url("UI_S01_Scroll_Portrait_2x.webp") 48 fill stretch;
   color:var(--ink); background:transparent; padding:10px clamp(4px,1.4vw,16px)
 }
 .phone #lobby { gap:12px; position:relative; margin-block:auto }
@@ -693,9 +693,9 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 #watch select option { background:#fff0ca; color:#452414 }
 
 /* The same school artwork follows the current player through the draft and the match. */
-[data-sect=hwasan] { --seal:url("UI_S03_Emblem_Hwasan_2x.png"); --school:#962714 }
-[data-sect=shaolin] { --seal:url("UI_S03_Emblem_Shaolin_2x.png"); --school:#884008 }
-[data-sect=tang] { --seal:url("UI_S03_Emblem_Tang_2x.png"); --school:#11593e }
+[data-sect=hwasan] { --seal:url("UI_S03_Emblem_Hwasan_2x.webp"); --school:#962714 }
+[data-sect=shaolin] { --seal:url("UI_S03_Emblem_Shaolin_2x.webp"); --school:#884008 }
+[data-sect=tang] { --seal:url("UI_S03_Emblem_Tang_2x.webp"); --school:#11593e }
 :is(#name,#inspectName,#pickerTitle,#appearanceTitle,#schoolCounts div small,.ladder b,.duelist b):is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang])::after,
 :is([data-sect=hwasan],[data-sect=shaolin],[data-sect=tang]) :is(.picker-school,#appearanceTitle,#augmentName)::after,
 #schoolCounts [data-sect] small::after,#sectTotals [data-sect]::after {

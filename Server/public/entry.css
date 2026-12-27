@@ -26,12 +26,12 @@ p { color:#c8d8ec; margin:8px 0 0 }
 button { width:100%; margin-top:20px; border:0; border-radius:12px; font:inherit; font-size:18px; font-weight:bold; padding:14px; background:#59e3ba; color:#0b192d; cursor:pointer }
 :focus-visible { outline:3px solid #ffd380; outline-offset:3px }
 :root { color-scheme:light; color:#253651 }
-body { background:#124846 url("UI_C01_Landscape_Source_1x.png") center/cover }
-header { display:block; background:url("UI_C01_Logo_Original_2x.png") center/contain no-repeat; height:min(30vh,180px); font-size:0 }
+body { background:#124846 url("UI_C01_Landscape_Source_1x.webp") center/cover }
+header { display:block; background:url("UI_C01_Logo_Original_2x.webp") center/contain no-repeat; height:min(30vh,180px); font-size:0 }
 header b { display:none }
-section { background:#ffe7bc url("UI_C01_Paper_Source_1x.png") center 25%/136% auto; border:4px double #99601d; box-shadow:0 6px 18px #12292450 }
+section { background:#ffe7bc url("UI_C01_Paper_Source_1x.webp") center 25%/136% auto; border:4px double #99601d; box-shadow:0 6px 18px #12292450 }
 h1 { font-family:"Noto Serif KR",serif }
 p { color:#634522 }
-button { background:transparent url("UI_S04_Arena_Default_2x.png") center/210px 100% no-repeat;color:#fff2cd;padding-right:22px }
+button { background:transparent url("UI_S04_Arena_Default_2x.webp") center/210px 100% no-repeat;color:#fff2cd;padding-right:22px }
 
 :root,body,button,input,select,h1,header,header b { font-family:HyeanGungseo,Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif }

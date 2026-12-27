@@ -1708,9 +1708,9 @@ function battleText(text,x,y) {
 }
 
 const clanIcons = {
-  hwasan:loadImage('UI_S03_Emblem_Hwasan_2x.png'),
-  shaolin:loadImage('UI_S03_Emblem_Shaolin_2x.png'),
-  tang:loadImage('UI_S03_Emblem_Tang_2x.png')
+  hwasan:loadImage('UI_S03_Emblem_Hwasan_2x.webp'),
+  shaolin:loadImage('UI_S03_Emblem_Shaolin_2x.webp'),
+  tang:loadImage('UI_S03_Emblem_Tang_2x.webp')
 };
 
 // Charge from twelve o'clock. The server owns both endpoints of the warning.
