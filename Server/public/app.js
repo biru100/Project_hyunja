@@ -3183,7 +3183,7 @@ function update(state) {
   label('notice', '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (hazardName[h.kind] || h.from) + ' → ' + h.to +
-    '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
+    '　' + (h.damage ? '−'+h.damage : h.miss ? 'MISS' : 'BLOCK') + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
     const sect = focus?.augment || '';

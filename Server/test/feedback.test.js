@@ -104,6 +104,46 @@ function attackIntoShield(opening){
   return {p,q};
 }
 
+test('both phones distinguish immunity from a block and real damage during defense',()=>{
+  for(const [defense,damage,miss] of [
+    [{invulnerable:10},0,true],[{mode:'guard'},0,false],
+    [{shield:6,shieldEnd:20},0,false],[{shield:2,shieldEnd:20},4,false],
+    [{mode:'evade'},6,false]
+  ]){
+    const {m,p,q}=duel('H02 H04 H09 H10 H15 HU2',36);
+    Object.assign(q,defense);
+    m.step();
+    assert.equal(q.hp,q.maxHp-damage);
+    assert.equal(p.dealt,damage);
+    const state=m.snapshot();
+    for(const self of [p,q,{watching:p.id}]){
+      const view=nearby(state,self);
+      const {encodeFrame,decodeFrame}=globalThis.battleFrame;
+      const {hits}=decodeFrame(encodeFrame(view,self,RULES),RULES,{},{});
+      assert.equal(hits.length,1);
+      assert.deepEqual([hits[0].damage,!!hits[0].miss],[damage,miss]);
+    }
+  }
+});
+
+test('a released punch misses the original dodging fighter without adding a hit or replaying on cancellation',()=>{
+  for(const cancel of [false,true]){
+    const {m,p,q}=duel('S02 S05 S07 S11 S13 SU1',100);
+    m.step();
+    assert.ok(p.punch);
+    if(cancel)m.choose(p,{type:'choose',seq:1,mode:'guard'});
+    q.mode='evade';
+    advance(m,5);
+    assert.equal(m.hits.length,0);
+    for(const self of [p,q]){
+      const view=nearby(m.snapshot(),self);
+      const {encodeFrame,decodeFrame}=globalThis.battleFrame;
+      const events=decodeFrame(encodeFrame(view,self,RULES),RULES,{},{}).feedback;
+      assert.deepEqual(events.filter(e=>e.kind==='evade').map(e=>[e.owner,e.target,e.tick]),cancel?[]:[[p.id,q.id,5]]);
+    }
+  }
+});
+
 test('a shield reports only the absorbed amount and no phantom strike on a full block',()=>{
   const {p,q}=attackIntoShield('H02');
   assert.equal(q.hp,q.maxHp);
@@ -130,6 +170,7 @@ test('smoke stays at the departure point and invulnerability never reports damag
   assert.notEqual(p.x,smoke.x);
   assert.equal(p.poison.size,0);
   assert.equal(q.recentFeedback[0].kind,'T14');
+  assert.ok(p.recentFeedback.some(e=>e.kind==='evade'&&e.target===q.id));
   assert.equal(p.dealt,0);
 });
 
@@ -138,6 +179,7 @@ test('a parry records guards left and no positive strike or kill',()=>{
   Object.assign(q,{augment:'hwasan',cards:'H02 H05 H07 H11 H14 HU3'.split(' '),mode:'guard'});
   m.step();
   assert.equal(m.snapshot().cues.find(e=>e.kind==='H07Parry').guards,2);
+  assert.ok(m.hits.some(h=>h.to===q.id&&h.damage===0&&!h.miss));
   assert.equal(p.recentFeedback.length,0);
   assert.equal(q.hp,q.maxHp);
 });

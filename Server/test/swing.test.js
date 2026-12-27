@@ -73,6 +73,7 @@ test('miss consumes the full cycle; guard or evade cancels only a pending swing'
     advance(m,2);
     assert.equal(m.hits.length,0);
     assert.equal(m.snapshot().swings[0].tick,m.tick);
+    assert.deepEqual(m.snapshot().feedback.map(e=>[e.kind,e.owner,e.target]),[['evade',1,2]]);
     m.players[1].x=490;
     advance(m,sword.period-RULES.windup);
     assert.equal(m.players[0].windup.tick,9);
@@ -81,6 +82,7 @@ test('miss consumes the full cycle; guard or evade cancels only a pending swing'
     advance(m,2);
     assert.equal(m.hits.length,0);
     assert.deepEqual(m.snapshot().swings,[]);
+    assert.deepEqual(m.snapshot().feedback,[]);
   }
 });
 

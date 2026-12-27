@@ -1,5 +1,6 @@
 // Server owns targeting and timing. The clients only draw the resolved pose and hits.
 import * as fx from './effects.js';
+import { note } from './feedback.js';
 import { constrain } from './arena.js';
 
 const unit = 36;
@@ -145,7 +146,11 @@ export function advanceThrust(p,alive,tick,attacks,pushes) {
     sum.y += y;
     pushes.set(q,sum);
   }
-  if (age >= fist.travel) p.thrust = null;
+  if (age >= fist.travel) {
+    const aim=p.thrust.target;
+    if (aim?.hp && !hit.has(aim.id)) note(p,'evade',aim);
+    p.thrust = null;
+  }
 }
 
 // Stacks live on the attacker. Expiration runs even during evade.
@@ -165,7 +170,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
     if(p.punch){
       if(p.fury>tick&&q&&!fx.hidden(q)){
         const {x,y}=direction(p,q);
-        p.punch.x=x;p.punch.y=y;
+        p.punch.x=x;p.punch.y=y;p.punch.target=q;
       }
       return tick>=p.punch.due?fx.punch(p,alive,attacks):undefined;
     }
@@ -198,7 +203,7 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
         p.chainRemainder=exact-period;
       }
       p.ready=tick+period;
-      p.punch={x,y,started:tick,due:tick+fistWindup};
+      p.punch={x,y,target:q,started:tick,due:tick+fistWindup};
       if(p.first&&p.cards?.includes('S01'))return fx.punch(p,alive,attacks);
     }
     return;
@@ -211,16 +216,19 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
       const start = attacks.length;
       fx.swordPose(p,p.swing.angle*Math.PI/180,sword.period);
       slash(p,p.swing,alive,attacks);
-      return attacks.slice(start).map(row=>row[1]);
+      const targets=attacks.slice(start).map(row=>row[1]);
+      if (p.swingTarget?.hp && !targets.includes(p.swingTarget)) note(p,'evade',p.swingTarget);
+      p.swingTarget=null;
+      return targets;
     }
     return;
   }
   if (p.punch) {
     if (tick>=p.punch.due) {
-      const {x,y} = p.punch;
+      const {x,y,target} = p.punch;
       p.punch = null;
       p.swing = {from:p.id,tick,x:p.x,y:p.y,angle:Math.round(Math.atan2(y,x)*18000/Math.PI)/100,thrust:true};
-      p.thrust = {x,y,hit:new Set()};
+      p.thrust = {x,y,target,hit:new Set()};
       return [];
     }
     return;
@@ -249,11 +257,12 @@ export function resolveAttack(p,alive,tick,attacks,pushes) {
     }
   } else if (p.mode==='attack' && target && target.mode!=='evade') {
     if (p.augment===sword.id && distance2(p,target)<=sword.reach**2+epsilon) {
+      p.swingTarget = target;
       p.windup = prepareSwing(p,target,tick);
       p.ready = tick+sword.period;
     } else if (p.augment===fist.id && distance2(p,target)<=fist.reach**2+epsilon) {
       const {x,y} = direction(p,target);
-      p.punch = {x,y,due:tick+fistWindup};
+      p.punch = {x,y,target,due:tick+fistWindup};
       p.ready = tick+fist.period;
     }
   }

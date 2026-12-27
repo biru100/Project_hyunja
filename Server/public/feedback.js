@@ -85,6 +85,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     poison:'독 폭발',counter:'반격',evade:'무효'
   };
   const strong=new Set(['H04','H09','HU1','HU2','HU3','SU1','TU3']);
+  const popupMs=750;
   const popups=[],active=[],winds=[];
   let message=null;
   function reset(){
@@ -99,10 +100,12 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
   }
   // Numbers outlive the impact sparks. Alternate sides and heights on rapid hits.
   function popup(e,start,label,color,big=false){
-    const prior=popups.findLast(p=>p.target===e.target&&start-p.start<500);
+    const result=label==='MISS'||label==='BLOCK';
+    if(result&&popups.some(p=>p.target===e.target&&p.tick===e.tick&&p.label===label))return;
+    const prior=popups.findLast(p=>p.target===e.target&&start-p.start<popupMs);
     const lane=prior?(prior.lane+1)%4:0;
     if(popups.length>=32)popups.shift();
-    popups.push({target:e.target,x:e.x,y:e.y,start,label,color,big,lane});
+    popups.push({target:e.target,tick:e.tick,x:e.x,y:e.y,start,label,color,big,lane,result});
   }
   function collect(state,prev,now,tickMs,baseReach,maxHp){
     const people=new Map(state.players.map(p=>[p.id,p]));
@@ -128,8 +131,18 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }
     }
     const previousTargets=new Set(events.filter(e=>e.tick<state.tick&&e.target&&damage.has(e.kind)).map(e=>e.target));
-    for(const cue of state.cues||[])if(cue.kind==='H07Parry'&&fresh(cue.start)&&cue.owner===focus)
-      announce('패링 · '+cue.guards+'회 남음',ice,now,3);
+    // Even when the three-hit phone history is clipped, parries and full
+    // absorptions have their own confirmations. Never infer them from stance.
+    for(const cue of state.cues||[])if(cue.kind==='H07Parry'&&fresh(cue.start)&&(wall||cue.owner===focus)){
+      const p=people.get(cue.owner);
+      if(p)popup({target:p.id,tick:cue.start,x:p.x,y:p.y},now,'BLOCK',ice);
+      if(cue.owner===focus)announce('패링 · '+cue.guards+'회 남음',ice,now,3);
+    }
+    if(mine)for(let age=1;age>=0;age--){
+      const tick=state.tick-age;
+      if(fresh(tick)&&((mine.impact>>(2*age))&3)===1)
+        popup({target:focus,tick,x:mine.x,y:mine.y},now,'BLOCK',ice);
+    }
     if(mine?.hp&&!state.watching&&state.cards?.includes('H11')&&prev.guardReady>prev.tick&&
        state.guardReady===prev.guardReady&&state.guardReady<=state.tick)announce('수비 준비',ice,now,1);
     for(const e of events) {
@@ -142,6 +155,11 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }
       const color=colors[people.get(owner)?.augment]||({H:fire,S:gold,T:mint})[kind[0]]||gold;
       const start=now+(e.tick===state.tick&&previousTargets.has(target)?tickMs:0);
+      // Directed evades also cover a released attack that missed its original target.
+      if(kind==='evade'||kind==='T14'){
+        if(wall||owner===focus||target===focus)popup(e,start,'MISS',mint);
+        if(owner!==target)continue;
+      }
       if(target&&damage.has(kind)){
         if(!value)continue;
         const key=e.tick+':'+owner+':'+target;
@@ -164,8 +182,10 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       if(kind==='SU3'&&wall)continue;
       if(owner===focus&&kind!=='kill'){
         if(value&&heal.has(kind))popup(e,start,'+'+value,mint);
-        if(value&&kind==='guard')popup(e,start,'흡수 '+value,ice);
-        if(value&&kind==='S07')popup(e,start,'차단 '+value,gold);
+        const absorbed=kind==='guard'||kind==='S07';
+        if(value&&absorbed&&!popups.some(p=>p.tick===e.tick&&p.target===target&&p.label==='BLOCK')&&
+          !state.hits?.some(h=>h.tick===e.tick&&h.to===target&&h.damage===0&&!h.miss))
+          popup(e,start,(kind==='guard'?'흡수 ':'차단 ')+value,kind==='guard'?ice:gold);
         if(heal.has(kind))announce('회복 +'+value,mint,now,1);
         else if(kind==='guard')announce('흡수 '+value,ice,now,3);
         else if(kind==='S07')announce('금강불괴 · '+value+' 차단',gold,now,3);
@@ -179,7 +199,12 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     // The hit log overlaps feedback, but also contains hazards and basic attacks.
     // Each stream can be truncated separately. Never add the two totals together.
     for(const h of state.hits||[]){
-      if(!fresh(h.tick)||!h.damage||(!wall&&h.from!==focus&&h.to!==focus))continue;
+      if(!fresh(h.tick)||(!wall&&h.from!==focus&&h.to!==focus))continue;
+      if(h.damage===0){
+        const target=people.get(h.to)||prev.players?.find(p=>p.id===h.to);
+        if(target)popup({target:h.to,tick:h.tick,x:target.x,y:target.y},now,h.miss?'MISS':'BLOCK',h.miss?mint:ice);
+        continue;
+      }
       const key=h.tick+':'+h.from+':'+h.to;
       let row=grouped.get(key);
       if(!row){
@@ -195,7 +220,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       const amount=Math.max(e.value,e.logged||0);
       const big=e.big||amount>=20;
       const received=e.target===focus;
-      if(wall?big:received||e.owner===focus){
+      if(wall?big||state.alive<=16:received||e.owner===focus){
         const color=e.venom?'#d89bff':received?'#ff6069':big?gold:'#fff';
         popup(e,e.start,(received&&e.venom?'독 ':'')+'−'+amount,color,big);
       }
@@ -252,7 +277,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     ctx.textAlign='center';ctx.textBaseline='middle';
     for(let i=active.length-1;i>=0;i--){
       const e=active[i],{owner,target,kind,value}=e;
-      const t=(now-e.start)/(kind==='kill'?450:e.impact?240:320);
+      const t=(now-e.start)/(kind==='kill'?450:e.impact?300:320);
       if(t>=1){active.splice(i,1);continue;}
       if(t<0||kind==='S09'||kind==='S11'||kind==='S13'||kind==='S15')continue;
       const fixed={x:ox+e.x*scale,y:oy+e.y*scale};
@@ -265,7 +290,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         const venom=poison.has(kind);
         const power=value>=60?3:value>=30?2:value>=13?1:0;
         const a=from?Math.atan2(y-from.y,x-from.x):0;
-        const extent=r*(.65+.19*power+t*.45);
+        const extent=r*(.72+.21*power+t*.5);
         if(venom||kind==='TU3'||kind==='HU2')ring(x,y,extent+5*t,color,2+power*.7);
         const p=venom?6+power*2:4;
         for(let j=0;j<p;j++){
@@ -300,22 +325,23 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     }
     const width=ctx.canvas.clientWidth,height=ctx.canvas.clientHeight;
     for(let i=0;i<popups.length;){
-      const p=popups[i],t=(now-p.start)/500;
+      const p=popups[i],t=(now-p.start)/popupMs;
       if(t>=1){popups.splice(i,1);continue;}
       i++;
       if(t<0)continue;
       const point=markers?.get(p.target)||positions.get(p.target)||{x:ox+p.x*scale,y:oy+p.y*scale};
       const side=p.lane%2?-1:1;
       if(point.x<0||point.x>width||point.y<0||point.y>height)continue;
-      const offset=r+9+6*t;
-      const x=Math.max(26,Math.min(width-26,point.x+side*offset));
-      const gap=r+43+22*(p.lane>>1);
+      const size=Math.round((p.big?23:18)*(1+.32*Math.max(0,1-5*t)));
+      const margin=p.result?48:p.label.length>3?44:30;
+      const offset=Math.max(margin,r+10)+6*t;
+      const x=Math.max(margin,Math.min(width-margin,point.x+side*offset));
+      const gap=r+43+28*(p.lane>>1);
       // Keep an upper-edge label on the same side for its entire flight.
       p.below ??= point.y-gap-32<(wall?16:64);
       const y=point.y+(p.below?gap+32:-gap)-32*t*(2-t);
-      ctx.globalAlpha=1-t*t;
-      const size=(p.big?20:15)*(1+.42*Math.max(0,1-4*t));
-      text(p.label,x,y,p.color,Math.round(size));
+      ctx.globalAlpha=Math.min(1,(1-t)*2.5);
+      text(p.label,x,Math.max(size,Math.min(height-size,y)),p.color,size);
     }
     ctx.restore();
   }

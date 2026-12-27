@@ -280,7 +280,7 @@ export class Match {
       if (source) source.dealt += damage;
       else target.environment += damage;
       this.tickHits.push({id: ++this.event, tick: this.tick, from: source?.id ?? 0, to: target.id,
-        damage, hp: target.hp, ...(kind && {kind})});
+        damage, hp: target.hp, ...(kind && {kind}), ...(attack.miss && {miss:true})});
     }
     // Preserve the full tick for combat checks, but bound the display history.
     this.hits.push(...this.tickHits);
@@ -289,11 +289,12 @@ export class Match {
     for(const p of alive)for(const extra of p.extra.splice(0)){
       const [source,target,amount]=extra;
       if(!target.hp)continue;
-      const loss = Math.min(resolveDamage([source,target,amount,undefined,undefined,'collision'],alive,this.cues),target.hp);
+      const collision=[source,target,amount,undefined,undefined,'collision'];
+      const loss = Math.min(resolveDamage(collision,alive,this.cues),target.hp);
       applyDamage(source, target, loss, killers, extra.signal);
       landed(source,target,loss,extra.signal);
       source.dealt+=loss;target.received+=loss;
-      const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp};
+      const hit={id:++this.event,tick:this.tick,from:p.id,to:target.id,damage:loss,hp:target.hp,...(collision.miss && {miss:true})};
       this.tickHits.push(hit);this.hits.push(hit);
     }
     // Credit each lethal hit only after simultaneous attacks and counter collisions.
