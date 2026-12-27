@@ -55,11 +55,11 @@ document.addEventListener('visibilitychange',() => { if (!document.hidden) refre
 let sect = 'hwasan';
 let catalogue;
 const skills = {
-  hwasan:'검술 · 상대 주위를 돌며 빠르게 벱니다. 처치 보너스는 +2까지 매 타격에 붙습니다. 같은 적을 연속으로 베면 기본 검격에 +2를 넘는 보너스만 1초에 한 번 더합니다.',
-  shaolin:'권법 · 주먹으로 적을 밀어내고 수비 중 반격합니다.',
-  tang:'독공 · 여러 적에게 독을 쌓은 뒤 한꺼번에 터뜨립니다.'
+  hwasan:'적 주위를 돌며 연속으로 벱니다.',
+  shaolin:'주먹으로 적을 밀치고 수비할 때 반격합니다.',
+  tang:'독을 5겹 쌓아 터뜨리고 회피할 때 숨습니다.'
 };
-const rounds = ['공격 기술과 지속 효과','공격 패시브','수비 기술','생존 패시브','회피 기술','필살기'];
+const rounds = ['공격 기술','공격 패시브','수비 기술','생존 패시브','회피 기술','필살기'];
 function show(name) {
   const current = $('dialog[open]');
   if (current === $('#' + name)) return;

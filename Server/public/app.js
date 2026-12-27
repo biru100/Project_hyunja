@@ -340,11 +340,11 @@ function setupAugments() {
 }
 
 const cardCategories = [
-  {category:'공격 기술과 지속 효과', condition:'공격 전환 기술과 지속 효과를 함께 획득'},
-  {category:'공격 패시브', condition:'조건을 만족하면 자동 발동'},
-  {category:'수비 기술', condition:'수비로 전환할 때 발동'},
-  {category:'생존 패시브', condition:'조건을 만족하면 자동 발동'},
-  {category:'회피 기술', condition:'회피로 전환할 때 발동'},
+  {category:'공격 기술', condition:'공격으로 바꾸면 발동'},
+  {category:'공격 패시브', condition:'자동 발동'},
+  {category:'수비 기술', condition:'수비로 바꾸면 발동'},
+  {category:'생존 패시브', condition:'자동 발동'},
+  {category:'회피 기술', condition:'회피로 바꾸면 발동'},
   {category:'필살기', condition:'경기당 한 번 직접 사용'}
 ];
 
@@ -374,11 +374,13 @@ function cardPicker(state,previous) {
     const school=document.createElement('span');
     school.className='picker-school';
     school.textContent=augments.get($('picker').dataset.sect)?.name || '';
-    const type=document.createElement('small');
-    type.textContent=category;
-    $('pickerTitle').replaceChildren(school, ' '+title, type);
-    const sword=round===1&&state.options?.[0]?.sect==='hwasan';
-    label('pickerCondition',sword?'같은 적 연속 검격 시 처치 보너스 +2까지 매 타격, 초과분은 초당 1회':condition);
+    $('pickerTitle').replaceChildren(school, ' '+title);
+    if(category!==title){
+      const type=document.createElement('small');
+      type.textContent=category;
+      $('pickerTitle').append(type);
+    }
+    label('pickerCondition',condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
     $('choices').replaceChildren(...(done ? [] : state.options).map((c,index)=>{
       const button=document.createElement('button');
