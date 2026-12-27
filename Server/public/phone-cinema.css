@@ -1,0 +1,251 @@
+/* The original S01 scroll, L03 input strokes and typography live in style.css.
+   Give the phone its own scenery only while it is outside the live match. */
+:root {
+  --moon:url("UI_CinemaMoon.webp"); --gate:url("UI_CinemaGate.webp"); --dawn:url("UI_CinemaDawn.webp");
+  --start:url("UI_W06_Start_Default_1x.webp"); --brush:url("UI_S04_Arena_Default_2x.webp");
+}
+body:has(.phone #lobby:not([hidden]),.phone #zones:not([hidden]),.phone.detached,.phone[data-phase=selection])::before {
+  content:""; position:fixed; inset:0; pointer-events:none;
+  background:#08161c var(--moon) 74% center/cover no-repeat
+}
+body:has(.phone #lobby:not([hidden]) #appearance:not([hidden]),.phone #zones:not([hidden]),.phone[data-phase=selection]:not(.waiting-watch))::before {
+  background:linear-gradient(#05151c11,#03101766),var(--gate) center/cover
+}
+.phone:is(:not([data-phase=battle]),.waiting-watch,.detached) { position:relative }
+main.phone:not([data-phase],.recap,.detached) {
+  display:flex; width:100%; max-width:none; height:100dvh; min-height:0; padding:16px;
+  flex-direction:column; background:linear-gradient(#05111966,#08161cd9),var(--moon) 72% center/cover;
+}
+.phone:not([data-phase],.recap,.detached) header { align-self:flex-end }
+.phone:not([data-phase],.recap,.detached) .arena { background:none; border:0; flex:1 }
+.phone:not([data-phase],.recap,.detached) #notice { color:#fff2d2; top:55%; word-break:keep-all; text-wrap:balance }
+
+/* Let the painted logo cross the edge of the paper in portrait orientation. */
+main.phone:has(#lobby:not([hidden])) { max-width:520px; padding-top:max(8px,env(safe-area-inset-top)); padding-bottom:max(14px,env(safe-area-inset-bottom)) }
+main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance) { min-height:0 }
+.phone #lobby::before { content:none }
+.phone:has(#lobby:not([hidden]),#zones:not([hidden])) header .row { background:none; padding-inline:0 6px; gap:2px }
+.phone:has(#lobby:not([hidden]),#zones:not([hidden])) header .row #connection { color:#ffd694; text-shadow:0 1px 3px #08161c,0 0 5px #08161c }
+.phone:has(#lobby:not([hidden]),#zones:not([hidden])) header .row #connection.online { color:#fff4d4 }
+.phone:has(#lobby:not([hidden]),#zones:not([hidden])) header .row #soundToggle {
+  background:transparent var(--brush) center/100% 100% no-repeat; padding-inline:14px 23px; border:0
+}
+.phone:has(#lobby:not([hidden]),#zones:not([hidden])) header .row #soundToggle[aria-pressed=true] { background-image:url("UI_S05_School_TangConfirmed_2x.webp") }
+.phone .opening-title { margin:0 auto; width:min(70%,260px); aspect-ratio:2.2; font-size:0; position:relative }
+.phone .opening-title::after { content:""; position:absolute; inset:0; background:var(--logo) center/contain no-repeat }
+.phone #lobby:has(#appearance:not([hidden])) .opening-title { display:none }
+.phone #lobby #lobbyHint,.phone #lobby:has(#appearance) #profile>small { text-wrap:balance; word-break:keep-all; background:none }
+.phone #lobby #profile input::placeholder { color:#675437; font-weight:400 }
+.phone #lobby #profile label { color:#603616 }
+.phone #lobby:has(#appearance:not([hidden])) #profile label small,.phone #appearanceTime:empty { display:none }
+.phone #lobby #profile label small { margin-left:5px; color:#783923 }
+.phone #lobby #openCredits {
+  background:transparent var(--brush) center/100% 100% no-repeat; border:0; color:#ffefd2;
+  margin:0 auto; padding-inline:22px 34px; min-height:38px; align-self:center; width:123px; font-size:15px
+}
+.phone #previewArena,.phone #arenaPreview button,.phone:is(.result-visible,.recap) #returnLobby {
+  background:transparent var(--start) center/100% 100% no-repeat; border:0; color:#482916;
+  width:min(78%,220px); min-height:48px; padding:8px 18px
+}
+.phone :is(#credits,#arenaPreview,#zones) {
+  background:none; border:18px solid transparent; border-radius:0;
+  border-image:url("UI_S01_Scroll_Portrait_2x.webp") 48 fill stretch;
+}
+.phone #lobby #credits { padding:20px 10px }
+.phone #lobby #credits h3 { font-weight:400 }
+.phone #credits::backdrop,.phone #arenaPreview::backdrop { background:#04161ec9 }
+
+/* Lay the three original paintings directly on the scroll. The school brush
+   under each name supplies selection feedback without covering the painting. */
+.phone #lobby:has(#appearance:not([hidden])) #appearance { padding:0; margin:0 }
+.phone #lobby #appearance .row { justify-content:center }
+.phone #lobby #appearanceTitle { font-size:18px }
+.phone #lobby #appearance #sects { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin-top:6px }
+.phone #sects [data-choice=hwasan] { --master:url("UI_CinemaHwasan.webp"); --wash:#b94d476b }
+.phone #sects [data-choice=shaolin] { --master:url("UI_CinemaShaolin.webp"); --wash:#d7873673 }
+.phone #sects [data-choice=tang] { --master:url("UI_CinemaTang.webp"); --wash:#39896e73 }
+.phone #lobby #appearance #sects button {
+  display:flex; gap:3px; align-items:center; justify-content:center; flex-direction:column;
+  padding:0 0 7px; color:var(--accent); background:none; border:0; box-shadow:none; isolation:isolate;
+  font-size:clamp(16px,4.6vw,21px); text-align:center; line-height:1.3
+}
+.phone #lobby #appearance #sects button::before {
+  position:static; transform:none; flex:none; width:100%; height:clamp(96px,min(17dvh,35vw),190px);
+  border-radius:0; margin:0;
+  background:var(--master) center bottom/contain no-repeat,radial-gradient(ellipse at 50% 58%,var(--wash),transparent 72%);
+  mask-image:linear-gradient(black 88%,transparent)
+}
+.phone #lobby #appearance #sects button small { font-size:clamp(11px,3.25vw,14px); margin:0; opacity:1 }
+.phone #lobby #appearance #sects button[aria-pressed=true] { color:#fff6d7; text-shadow:0 1px 2px #351c0b }
+.phone #lobby #appearance #sects button[aria-pressed=true]::before { transform:scale(1.08); transform-origin:50% 100% }
+.phone #lobby #appearance #sects button[aria-pressed=true]::after {
+  content:""; position:absolute; inset:auto -2% 0; height:3.1em; z-index:-1;
+  background:var(--skill) center/100% 100% no-repeat
+}
+.phone #lobby #hairOptions button { border:0; box-shadow:none; background:none; color:var(--dim) }
+.phone #lobby #hairOptions button[aria-pressed=true] { color:var(--school); background:radial-gradient(#fffdf3 24%,transparent 70%); text-decoration:underline 2px; text-underline-offset:2px }
+
+/* Keep the S07 cards and the map's coordinates intact. */
+#picker::backdrop { background:linear-gradient(#020e1455,#02101999),var(--gate) center/cover }
+#picker #later { border:0; background:transparent var(--brush) center/100% 100% no-repeat; padding-right:10% }
+#picker[open] #choices button { border-radius:0; box-shadow:none }
+#picker #choices button:active { filter:brightness(.92) }
+#picker #pickProgress,.phone #zoneClock { appearance:none; border:0; background:#895c2926; height:4px }
+#picker #pickProgress::-webkit-progress-bar,.phone #zoneClock::-webkit-progress-bar { background:transparent }
+#picker #pickProgress::-webkit-progress-value,.phone #zoneClock::-webkit-progress-value { background:var(--school,#a32414) }
+.phone[data-phase=selection] #strategyPanel :is(.row,.actions,#ultimate),.phone[data-phase=selection] .vitals .track { display:none }
+.phone #zoneHint { text-wrap:balance }
+.phone #zoneMap { border-radius:0 }
+.phone #zoneMap button {
+  background:transparent var(--brush) center/100% 100% no-repeat; border-radius:0; border:0;
+  box-shadow:none; text-shadow:0 1px 2px #08161c; padding-right:1.9%
+}
+.phone #zoneMap button[aria-pressed=true] { background-image:url("UI_S05_School_HwasanConfirmed_2x.webp"); color:#fff6d7 }
+.phone #zoneMap button[aria-pressed=true] small { color:inherit }
+
+/* Restore the result landscape and victory seal after the broadcast. */
+body:has(.phone:is(.recap,.result-visible)) { background:linear-gradient(#21120809,#160c0abf),var(--dawn) center/cover fixed }
+.phone:is(.recap,.result-visible) { background:none; padding:12px }
+.phone:is(.recap,.result-visible) .arena { border:0; border-radius:0 }
+.phone:is(.result-visible,.recap) #outcome {
+  background:#ffedc1 url("UI_R03_Result_Landscape_2x.webp") center/100% 100% no-repeat;
+  color:var(--ink); text-shadow:none; padding:clamp(6px,1.8dvh,18px); gap:clamp(6px,1.2dvh,14px)
+}
+.phone:is(.result-visible,.recap) .arena #outcome #verdict { color:#742819; font-size:18px; letter-spacing:.14em }
+.phone:is(.result-visible,.recap) #outcome #winner {
+  color:#842315; line-height:1.25; font-size:clamp(24px,7vw,46px); -webkit-text-stroke:0;
+  text-shadow:0 1px #fff6e1; text-wrap:balance; overflow-wrap:anywhere
+}
+.phone:is(.result-visible,.recap) .arena #outcome :is(#quote,#prologue,#journey,#highlight) {
+  color:#422d19; text-wrap:balance; overflow-wrap:anywhere; max-width:100%; text-shadow:none
+}
+.phone:is(.result-visible,.recap) #outcome #chart { background:none; border-color:#b18d6038; filter:brightness(.44) saturate(1.35) }
+.phone:is(.result-visible,.recap) #outcome #leaders { gap:5px }
+.phone:is(.result-visible,.recap) #outcome #leaders>div { background:#fff3dac4; color:var(--ink); border-radius:0 }
+.phone:is(.result-visible,.recap) #honours button { background:transparent var(--brush) center/100% 100% no-repeat; border:0; color:#fff3d7; padding-inline:18px 26px }
+.phone:is(.result-visible,.recap) #details { background:var(--panel); border-radius:0; border:0 }
+.phone:is(.result-visible,.recap) .records #details summary { background:var(--panel); color:#4b2b14; text-shadow:none; opacity:1 }
+.phone:is(.result-visible,.recap) .records #details.victory summary { color:#892516 }
+.phone:is(.result-visible,.recap) .records #details #stats :is(#personal,#rank,dt,dd) { color:#603315 }
+.phone:is(.result-visible,.recap) .records #returnLobby:disabled { background-image:url("UI_W06_Start_Disabled_1x.webp"); color:#64351e }
+
+@media (orientation:portrait) {
+  body:has(.phone #lobby:not([hidden]) #appearance[hidden])::before {
+    background:linear-gradient(transparent 32%,#08161c 70%),#08161c var(--moon) 77% top/auto 68% no-repeat
+  }
+  main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance[hidden]) { margin:auto auto 4dvh; width:100%; gap:clamp(7px,1.7dvh,18px) }
+  main.phone:has(#previewArena:not([hidden])) #lobby.spectating:has(#profile[hidden]) { margin-bottom:0; padding-block:clamp(12px,4dvh,50px) }
+  main.phone:has(#previewArena:not([hidden])) #previewArena { margin-bottom:9dvh }
+  .phone .opening-title { position:absolute; bottom:calc(100% + clamp(2dvh,32dvh - 140px,17dvh)); left:0; width:min(70%,33dvh,278px) }
+  .phone .opening-title::before {
+    content:""; position:absolute; inset:-40% -19% -32% -45%;
+    background:var(--scroll-paper) center/135% 160% no-repeat;
+    mask-image:radial-gradient(ellipse closest-side at 52% 50%,black 54%,transparent 100%)
+  }
+  .phone:has(#zones:not([hidden])) { padding:10px; gap:6px; min-height:100dvh }
+  .phone #zones { margin:auto 0; min-height:0; padding:4dvh 2px }
+  .phone.recap .arena { min-height:clamp(220px,calc(100dvh - 300px),680px); max-height:none }
+}
+@media (orientation:landscape) {
+  main.phone:has(#lobby:not([hidden])) { width:min(100%,1260px); max-width:none }
+  main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance[hidden]) {
+    display:flex; flex-direction:column; width:min(52%,510px); margin-inline:0 auto; padding:1dvh 2%; border-width:22px;
+  }
+  .phone #lobby:has(#appearance[hidden]) :is(.lobby-title,.lobby-total) { width:100% }
+  main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance:not([hidden])) {
+    grid-template-columns:minmax(0,42fr) minmax(0,58fr); column-gap:4%; padding:2vw;
+  }
+  .phone #lobby #appearance #sects button { font-size:clamp(16px,1.75vw,24px) }
+  .phone #lobby #appearance #sects button::before { height:clamp(120px,min(30dvh,19vw),255px) }
+  main.phone:has(#previewArena:not([hidden])) { display:flex; flex-direction:column; align-items:start }
+  main.phone:has(#previewArena:not([hidden])) header { align-self:end }
+  main.phone:has(#previewArena:not([hidden])) #lobby.spectating { margin-bottom:0 }
+  .phone:has(#previewArena:not([hidden])) #previewArena { align-self:start; margin:10px 0 auto max(0px,calc(min(26%,255px) - 110px)) }
+  .phone.recap { min-height:100dvh; height:100dvh; grid-template-columns:minmax(0,65fr) minmax(0,35fr); grid-template-rows:minmax(0,1fr) }
+  .phone.recap .arena { grid-area:1/1; min-height:0 }
+  .phone.recap .records { grid-area:1/2; max-height:calc(100dvh - 28px) }
+}
+@media (orientation:portrait) and (max-height:770px), (orientation:landscape) and (max-height:600px) {
+  main.phone:has(#lobby:not([hidden])) { padding-block:4px; gap:4px }
+  main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance:not([hidden])) { gap:4px 3%; padding:0; border-width:14px }
+  .phone #lobby #appearance #sects button { padding:0 0 5px; gap:2px; font-size:15px }
+  .phone #lobby #appearance #sects button::before { height:clamp(72px,calc(100dvh - 509px),125px) }
+  .phone #lobby #appearance #sects button small { font-size:11px }
+  .phone #lobby #appearanceHint { margin-top:4px; font-size:12px }
+  .phone #lobby #profile>small { font-size:11px }
+  #picker #choices button { padding:6px 3%; gap:5px }
+  #picker #choices button small { margin-top:4px; font-size:13px; line-height:1.35 }
+}
+@media (orientation:landscape) and (max-height:600px) {
+  main.phone:has(#lobby:not([hidden])) #lobby:has(#appearance[hidden]):not(.spectating) {
+    display:grid; width:min(74%,680px); padding-inline:1%; grid-template-columns:36% minmax(0,1fr); gap:4px 3%
+  }
+  .phone #lobby #appearance #sects button::before { height:clamp(53px,calc(100dvh - 270px),150px) }
+  .phone #lobby .opening-title { width:min(95%,35dvh) }
+  .phone #lobby #profile input::placeholder { font-size:clamp(11px,1.65vw,13px) }
+  .phone #lobby .lobby-title #countdown { margin:2px 0 }
+  .phone #lobby .lobby-title #lobbyHint { margin:2px 0; font-size:12px; line-height:1.3 }
+  main.phone:has(#previewArena:not([hidden])) #lobby.spectating:has(#profile[hidden]) { margin:auto auto 0 0; width:52%; gap:4px; border-width:12px }
+  .phone #lobby.spectating .lobby-title #countdown { font-size:24px; margin:0 }
+  main.phone:has(#previewArena:not([hidden])) #previewArena { margin-top:0 }
+  .phone #lobby #credits { --gap:5px; padding-block:4px; line-height:1.22; border-width:11px }
+  .phone #lobby #credits h3 { margin-bottom:2px }
+  .phone #lobby #credits button { min-height:36px; padding-block:4px }
+  .phone #arenaPreview { width:min(94vw,130dvh,880px); padding:0; border-width:12px }
+  #arenaPreview [role=img] { width:min(100%,80dvh); margin-block:6px }
+  #arenaPreview p,#arenaPreview form { margin:4px auto 0 }
+  #picker #later { min-height:30px }
+  #picker #choices button small { font-size:12px }
+  .phone #zones { padding:4px; border-width:10px }
+  .phone #zoneClock { margin-block:0 }
+  .phone #zoneHint { font-size:13px }
+  .phone:is(.result-visible,.recap) #outcome { gap:4px }
+  .phone:is(.result-visible,.recap) #outcome #winner { font-size:23px }
+}
+@media (orientation:landscape) and (max-width:670px) {
+  .phone #lobby:has(#appearance[hidden]):not(.spectating) .lobby-total { flex-direction:column; gap:0; align-items:stretch }
+  .phone #lobby:has(#appearance[hidden]):not(.spectating) .lobby-total span { padding-block:2px; font-size:13px }
+}
+@media (orientation:portrait) and (max-height:620px) {
+  .phone #lobby:has(#appearance:not([hidden])):not(.counting) .lobby-title { display:block }
+  .phone #lobby .lobby-title #countdown { margin:0 }
+  .phone #lobby #appearanceTitle { font-size:15px }
+  #picker #later { min-height:34px }
+  #picker #choices button small { margin-top:2px; font-size:12px }
+}
+@media (orientation:portrait) and (max-height:560px) {
+  .phone #lobby:has(#appearance[hidden]) .opening-title { width:27dvh; bottom:calc(100% + 2dvh) }
+  .phone[data-phase=selection] { min-height:0; height:100dvh }
+  .phone #lobby:not(.counting):has(#saveStatus.saved) #countdown { display:none }
+  .phone #lobby:has(#appearance:not([hidden])) #profile input { height:30px }
+  .phone #lobby #appearance #sects button::before { height:56px }
+  .phone #lobby #appearance #hairOptions button { grid-template-rows:42px 16px }
+  .phone #lobby #appearance #hairOptions span { transform:translateY(-13px) scale(.65) }
+  .phone #zones { gap:8px; padding-block:8px }
+  .phone #zoneMap { width:min(100%,calc((100dvh - 260px)*1.6)) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes inkReveal { from { opacity:.72; transform:translateY(6px) } }
+  @keyframes gateReveal { from { opacity:.3 } }
+  body:has(.phone #lobby:not([hidden]) #appearance:not([hidden]))::before { animation:gateReveal .9s ease-out }
+  .phone #lobby #appearance #sects button { animation:inkReveal .3s ease-out backwards }
+  .phone #lobby #appearance #sects button:nth-child(2) { animation-delay:70ms }
+  .phone #lobby #appearance #sects button:nth-child(3) { animation-delay:140ms }
+  @keyframes mote { 0% { opacity:0 } 48% { opacity:.8 } 100% { opacity:0; transform:translate(8vw,-12dvh) } }
+  body:has(.phone #lobby:not([hidden]) #appearance[hidden])::after {
+    content:""; position:fixed; width:3px; height:3px; top:26%; left:65%; background:#ffe6b9; border-radius:50%;
+    box-shadow:-24vw 10vh 1px #ffda73,-37vw -1vh 2px #ffefc6,13vw 7vh 1px #f9bb6d,18vw 24vh 2px #ffdfb0;
+    pointer-events:none; animation:mote 11s -3s linear infinite;
+  }
+  @keyframes brushTitle { from { opacity:.1; transform:translateY(8px) } }
+  @keyframes goldSeal { from { opacity:.15; transform:rotate(-14deg) scale(1.55) } }
+  .opening-title { animation:brushTitle .85s ease-out }
+  .phone #appearance:not([hidden]),.phone #zones:not([hidden]),#credits[open],#arenaPreview[open] { animation:inkReveal .36s ease-out }
+  .phone #lobby.counting .lobby-title { animation:inkReveal .28s ease-out }
+  .phone #sects button[aria-pressed=true]::before { animation:inkReveal .26s ease-out }
+  #picker[open] #choices button { animation:inkReveal .24s ease-out backwards }
+  #picker[open] #choices button:nth-child(2) { animation-delay:40ms }
+  #picker[open] #choices button:nth-child(3) { animation-delay:80ms }
+  .phone #outcome:not([hidden])::before { animation:goldSeal .48s .4s backwards }
+  .phone:not(.ending) #outcome:not([hidden]) #winner { animation:inkReveal .44s ease-out }
+}

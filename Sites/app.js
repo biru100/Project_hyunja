@@ -9,7 +9,7 @@ const messages = {
   full:['기존 접속자 복귀','관전자 포함 150석이 모두 찼습니다. 참가를 확정한 브라우저에서 복귀하세요.'],
   watch:['경기 관전하기','복귀할 때는 같은 브라우저를 쓰세요.'],
   result:['경기 결과 보기','이 경기에 입장한 브라우저에서만 결과를 확인할 수 있어요.'],
-  offline:['경기 다시 확인','방 만들기로 바로 시작하거나 방장이 공유한 QR로 입장하세요.'],
+  offline:['경기 다시 확인','방장이 보낸 QR로 입장하거나 직접 방을 여세요.'],
   error:['연결 다시 시도','경기 정보를 가져오지 못했습니다. 잠시 후 다시 시도하세요.']
 };
 let busy = false;
@@ -35,12 +35,14 @@ async function refresh(clicked = false) {
     busy = false;
     return;
   }
+  $('.entry').dataset.mode = mode;
   $('#roomField').hidden = mode !== 'rooms';
   const [label,hint] = messages[mode] || messages.error;
-  join.textContent = label;
+  if (join.textContent !== label) join.textContent = label;
   join.disabled = false;
-  statusText.textContent = clicked && mode === 'offline' ?
+  const description = clicked && mode === 'offline' ?
     '아직 대기실이 열리지 않았습니다. 이 화면에서 기다려 주세요.' : hint;
+  if (statusText.textContent !== description) statusText.textContent = description;
   busy = false;
   refreshTimer = setTimeout(() => { if (!document.hidden) refresh(); },5000);
 }
@@ -72,6 +74,9 @@ async function book(selected) {
   sect = selected;
   for (const item of document.querySelectorAll('#filter button'))
     item.setAttribute('aria-pressed',String(item.dataset.sect === sect));
+  const picture = $('.master img');
+  picture.src = '/arena/UI_Cinema'+sect[0].toUpperCase()+sect.slice(1)+'.webp';
+  $('#school').textContent = $('#filter [aria-pressed=true]').textContent;
   $('#special').textContent = skills[sect];
   const list = $('#cards');
   list.textContent = '무공을 불러오는 중입니다.';
@@ -135,3 +140,24 @@ $('#copy').onclick = async () => {
     setTimeout(()=>{ $('#copy').textContent = '참가 링크 복사'; },2200);
   } catch { window.prompt('참가 링크를 복사하세요.',location.origin); }
 };
+
+// The optional prologue has its own clock. It never starts or pauses a match.
+const film = $('#film');
+const pause = $('#pause');
+function pauseFilm(paused) {
+  film.classList.toggle('paused', paused);
+  pause.textContent = paused ? '계속 보기' : '일시 정지';
+}
+$('#opening').onclick = () => {
+  pauseFilm(false);
+  film.showModal();
+};
+pause.onclick = () => pauseFilm(!film.classList.contains('paused'));
+$('.timeline div').onanimationend = () => film.close();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && film.open) pauseFilm(true);
+});
+
+// Keep the live text in the heading if the brush lettering can't be decoded.
+const titleArt = $('.calligraphy img');
+titleArt.decode().then(() => $('.title').classList.add('ready'), () => {});

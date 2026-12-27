@@ -3,44 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#e9e9e2">
+  <meta name="theme-color" content="#08161c">
   <title>천하제일 현자대전 · 경기 입장</title>
   <meta name="description" content="한 전장에 모인 150명의 현자. 문파와 무공을 고르고 최후의 한 명에 도전하세요.">
+  <link rel="preload" as="image" href="/arena/UI_CinemaMoon.webp">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
-<body>
+<body class="portal">
+  <div class="night" aria-hidden="true">
+    <div class="ridge"></div>
+    <div class="wind"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
   <header>
-    <span class="brand"><b aria-hidden="true">賢</b>천하제일 현자대전</span>
+    <span class="brand"><b aria-hidden="true">賢</b>150인 무협 생존전</span>
     <nav aria-label="게임 안내">
       <button data-dialog="guide">게임 방법</button>
       <button data-dialog="book">무공 도감</button>
       <a class="manage" href="/admin">경기 관리</a>
-      <button data-dialog="share" class="share" aria-label="참가 QR 코드"><span class="grid" aria-hidden="true">▦</span><span><span class="qr-prefix">참가 </span>QR</span></button>
+      <button data-dialog="share" class="share" aria-label="참가 QR 코드">
+        <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M1 1h5v5H1zM12 1h5v5h-5zM1 12h5v5H1zM9 0v4M0 9h10M9 6v7M9 15v3M12 9h5v4h-5v4h2M17 15v3"/>
+        </svg><span>참가 QR</span>
+      </button>
     </nav>
   </header>
   <main>
     <div class="title">
-      <p class="kicker">150인 무협 생존전</p>
-      <h1><em>천하제일</em> 현자대전</h1>
-      <p class="intro">세 문파가 맞붙는 전장, 최후의 한 명이 되어라!</p>
-    </div>
-    <div class="sects" aria-label="문파별 무공 도감">
-      <button data-sect="shaolin" aria-label="소림 무공 도감"><span class="sprite"></span><strong>소림</strong></button>
-      <button data-sect="hwasan" aria-label="화산파 무공 도감"><span class="sprite"></span><strong>화산파</strong></button>
-      <button data-sect="tang" aria-label="사천당가 무공 도감"><span class="sprite"></span><strong>사천당가</strong></button>
+      <h1>천하제일 현자대전</h1>
+      <div class="calligraphy" aria-hidden="true">
+        <img src="/arena/UI_C01_Logo_Original_2x.webp" width="612" height="292" alt="" fetchpriority="high">
+      </div>
+      <p class="intro">오랜 망설임 끝에 현자는 말했다.</p>
     </div>
     <section class="entry" aria-label="경기 입장">
       <label id="roomField" hidden>방 번호
         <input id="roomNumber" type="text" inputmode="numeric" autocomplete="off" maxlength="8" pattern="[1-9][0-9]{7}" placeholder="8자리" required>
       </label>
-      <button id="join" disabled>경기 확인 중</button>
+      <div class="actions">
+        <button id="join" disabled>경기 확인 중</button>
+        <a class="web-host" href="/host" aria-label="방 만들기, 웹에서 비밀번호 필요">방 만들기</a>
+      </div>
       <p id="status" role="status">현재 경기 정보를 불러오고 있습니다.</p>
-      <a class="web-host" href="/host">방 만들기 <small>웹 · 비밀번호 필요</small></a>
       <button class="host-open" data-dialog="host">내 PC로 방 열기 <span>Windows</span></button>
       <noscript><a href="/join">현재 경기로 이동</a></noscript>
     </section>
   </main>
+  <footer>
+    <div class="sects" aria-label="문파별 무공 도감">
+      <button data-sect="shaolin" aria-label="소림 무공 도감">소림</button>
+      <button data-sect="hwasan" aria-label="화산파 무공 도감">화산파</button>
+      <button data-sect="tang" aria-label="사천당가 무공 도감">사천당가</button>
+    </div>
+    <button id="opening" aria-haspopup="dialog"><span aria-hidden="true"></span>서막 감상</button>
+  </footer>
+  <dialog id="film" aria-label="현자대전 서막">
+    <div class="reel">
+      <figure class="gate"><figcaption>산문이 열리자, 세 문파가 모였다.</figcaption></figure>
+      <figure class="fist"><figcaption><b>소림</b>산을 울리는 주먹.</figcaption></figure>
+      <figure class="moon"><figcaption><b>화산파</b>검끝에 피어나는 매화.</figcaption></figure>
+      <figure class="fan"><figcaption><b>사천당가</b>부채에 숨긴 맹독.</figcaption></figure>
+      <figure class="dawn"><figcaption>날이 밝으면, 오직 한 명만 남는다.</figcaption></figure>
+    </div>
+    <div class="playback">
+      <button id="pause">일시 정지</button>
+      <div class="timeline"><div></div></div>
+      <button class="close">건너뛰기</button>
+    </div>
+  </dialog>
   <dialog id="host" aria-labelledby="hostTitle">
     <div class="top"><h2 id="hostTitle">내 PC로 방 열기</h2><button class="close" aria-label="닫기">×</button></div>
     <div class="scroll">
@@ -74,7 +104,10 @@
       <button data-sect="shaolin">소림</button><button data-sect="hwasan">화산파</button><button data-sect="tang">사천당가</button>
     </div>
     <div class="scroll">
-      <p id="special"></p>
+      <div class="master">
+        <img alt="" width="180" height="220">
+        <div><h3 id="school"></h3><p id="special"></p></div>
+      </div>
       <div id="cards"></div>
     </div>
   </dialog>

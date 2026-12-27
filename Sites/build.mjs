@@ -25,8 +25,10 @@ const assets = {
   '/cards.json':['application/json',JSON.stringify(cards)]
 };
 // Only game client assets belong on Sites. HTML and all session data stay on the PC.
-for (const file of ['entry.css','entry.js','style.css','broadcast.css','spectator.css','broadcast.js','music.js','victory-voice.js','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']) {
+for (const file of ['entry.css','entry.js','style.css','broadcast.css','spectator.css','phone-cinema.css','wall-cinema.css','broadcast.js','music.js','victory-voice.js','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']) {
   const type = file.endsWith('.js') ? 'text/javascript' : 'text/css';
+  // Older signed PC releases don't reference the new phase-specific sheets.
+  if (file.endsWith('-cinema.css') && !existsSync(resolve(arenaRoot,file))) continue;
   // Match the byte sequence used for the host's integrity attributes.
   assets['/arena/'+file] = [type+'; charset=utf-8',readFileSync(resolve(arenaRoot,file),'utf8').replaceAll('\r\n','\n')];
 }
@@ -36,6 +38,14 @@ for (const file of ['BG.webp','characters.png','attack.webp','attack-strong.webp
   ...readdirSync(arenaRoot).filter(file=>/^UI_\w+\.webp$/.test(file) || /^Skill[A-Za-z0-9]+\.webp$/.test(file)).sort()]) {
   assets['/arena/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
     readFileSync(resolve(arenaRoot,file)).toString('base64'),true];
+}
+// Older PC bundles predate the portal and browser-room artwork.
+const publicDir = resolve(dir,'../Server/public');
+for (const file of readdirSync(publicDir).filter(file=>/^UI_\w+\.webp$/.test(file))) {
+  assets['/arena/'+file] ??= ['image/webp',readFileSync(resolve(publicDir,file)).toString('base64'),true];
+}
+for (const file of ['Fist.webp','Fan.webp']) {
+  assets['/'+file] = ['image/webp',readFileSync(resolve(dir,file)).toString('base64'),true];
 }
 for (const {id} of cards) {
   const file = 'previews/'+id+'.webp';

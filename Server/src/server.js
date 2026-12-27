@@ -41,6 +41,8 @@ const pages = new Map([
   ['/broadcast.js', ['broadcast.js', 'text/javascript']],
   ['/spectator.css', ['spectator.css', 'text/css']],
   ['/broadcast.css', ['broadcast.css', 'text/css']],
+  ['/phone-cinema.css', ['phone-cinema.css', 'text/css']],
+  ['/wall-cinema.css', ['wall-cinema.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],

@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#143f40">
-  <title>나의 현자 · 천하제일 현자대회</title>
+  <meta name="theme-color" content="#08161c">
+  <title>나의 현자 · 천하제일 현자대전</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/frame.js"></script>
   <script defer src="/phone-view.js"></script>
   <script defer src="/lighting.js"></script>
   <link rel="stylesheet" href="/broadcast.css">
   <link rel="stylesheet" href="/spectator.css">
+  <link rel="stylesheet" href="/phone-cinema.css">
   <script defer src="/broadcast.js"></script>
   <script defer src="/music.js"></script>
   <script defer src="/victory-voice.js"></script>
@@ -30,6 +31,7 @@
     </header>
     <p id="exitReason" role="alert" hidden></p>
     <section id="lobby" hidden>
+      <h1 class="opening-title">천하제일 현자대전</h1>
       <div class="lobby-title">
         <div class="row">
           <span class="eyebrow" id="stage">참가 대기실</span>
@@ -39,7 +41,7 @@
       </div>
       <dialog id="credits" aria-label="크레딧" closedby="closerequest"></dialog>
       <div id="profile">
-        <div class="row"><label for="nickname">닉네임</label><span id="nameLength"></span></div>
+        <div class="row"><label for="nickname">닉네임 <small>입력하면 참가 확정</small></label><span id="nameLength"></span></div>
         <input id="nickname" type="text" placeholder="예) 매화검객" autocomplete="off" enterkeyhint="next" disabled>
         <div class="row"><label for="victoryLine">승리 대사 <small>선택</small></label><span id="lineLength"></span></div>
         <input id="victoryLine" type="text" placeholder="우승하면 모두에게 보여 줄 한마디" autocomplete="off" enterkeyhint="done" disabled>

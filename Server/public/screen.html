@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>공용 전장 · 천하제일 현자대회</title>
+  <meta name="theme-color" content="#08161c">
+  <title>공용 전장 · 천하제일 현자대전</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/lighting.js"></script>
   <script defer src="/music.js"></script>
@@ -12,12 +13,20 @@
   <script defer src="/victory-voice.js"></script>
   <script defer src="/feedback.js"></script>
   <link rel="stylesheet" href="/broadcast.css">
+  <link rel="stylesheet" href="/wall-cinema.css">
   <script defer src="/broadcast.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
-  <main class="wall">
+  <main class="wall" id="projection">
+    <div class="film" aria-hidden="true"><i></i><i></i><i></i></div>
     <header>
+      <div class="chapter">
+        <span class="opening"><b>서막</b>참가 대기실</span>
+        <span class="draft"><b>제일장</b>무공 선택</span>
+        <span class="territory"><b>제이장</b>시작 구역 선택</span>
+        <span class="epilogue"><b>종막</b>최종 판정</span>
+      </div>
       <div class="brand"><small id="onAir">공용 전장</small><h1>천하제일 현자대전</h1></div>
       <div id="stage" hidden></div>
       <div id="roomCodePanel" hidden>방 번호 <strong id="roomCode"></strong></div>
@@ -45,10 +54,8 @@
     </dialog>
     <section class="arena" aria-label="전체 전장">
       <div id="lobby" hidden>
+        <div class="film-title"><img src="/UI_C01_Logo_Original_2x.webp" alt="천하제일 현자대전"></div>
         <div class="lobby-title">
-          <div class="row">
-            <span class="eyebrow">참가 대기실</span>
-          </div>
           <h2 id="countdown" role="status"></h2>
           <p id="lobbyHint"></p>
         </div>

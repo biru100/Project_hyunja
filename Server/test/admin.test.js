@@ -268,7 +268,7 @@ test('managed Quick Tunnel renewal preserves the fixed QR and active match',asyn
   };
   checkAssets(initial,['app.js','style.css']);
   const cookie = initial.headers['set-cookie'][0].split(';')[0];
-  checkAssets(await localRequest(path,'GET',{Cookie:cookie}),['style.css','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']);
+  checkAssets(await localRequest(path,'GET',{Cookie:cookie}),['style.css','phone-cinema.css','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']);
   const ws = new WebSocket(game.local.replace('http:','ws:')+path+'/play',{
     origin:'https://old.trycloudflare.com',headers:{Host:'old.trycloudflare.com',Cookie:cookie}
   });

@@ -1,15 +1,47 @@
+/* The password form opens before the first frame arrives. */
+body:has(#roomAccess[open]) .wall { visibility:hidden; min-height:0 }
 #roomAccess {
-  width:min(410px,92vw); padding:clamp(20px,5vw,32px);
-  color:var(--ink); background:var(--panel); border:2px solid var(--edge);
-  border-radius:16px; box-shadow:0 15px 64px #180e0466
+  margin:auto auto auto clamp(40px,12vw,300px); width:clamp(395px,31vw,535px);
+  max-width:92vw; max-height:95dvh; padding:clamp(18px,2vw,42px);
+  background:none; color:#39281c; border:clamp(18px,1.9vw,36px) solid transparent;
+  border-image:var(--invite-scroll) 48 fill stretch;
+  border-radius:0; color-scheme:light; filter:drop-shadow(0 12px 25px #00141d70);
 }
-#roomAccess::backdrop { background:#132526ba; backdrop-filter:blur(5px) }
-#roomAccess h2 { font-size:1.65rem; margin-bottom:24px }
+#roomAccess::backdrop {
+  background:linear-gradient(90deg,#040e18a6,transparent 75%),#08161c url("UI_CinemaGate.webp") center/cover;
+}
+#roomAccess h2 {
+  color:#8b2a19; font-size:clamp(27px,2.5vw,48px); font-weight:400; text-align:center;
+  line-height:1.3; margin:0 0 .7em; letter-spacing:.05em;
+}
+#roomAccess h2::before {
+  content:""; display:block; margin:0 auto .5em; width:min(84%,270px); aspect-ratio:2.11;
+  background:var(--logo) center/contain no-repeat;
+}
+#roomAccess label { font-size:clamp(16px,1.25vw,24px) }
 #roomAccess input {
-  display:block; width:100%; padding:12px; font-size:18px; color:#30281e;
-  background:#fffaf0; border:1px solid #926536; border-radius:8px; margin-top:6px
+  display:block; width:100%; margin-top:10px; padding:.65em 18% .65em 7%; font-size:clamp(19px,1.6vw,30px);
+  letter-spacing:.1em; color:#2c1913; background:var(--white-brush) center/100% 100% no-repeat; border:none; border-radius:0;
 }
-#roomAccess input:focus { outline:2px solid var(--sea); outline-offset:1px }
-#roomAccess p { font-size:.95rem; min-height:3em; color:#783014; word-break:keep-all }
-#roomAccess a { color:var(--ink); padding:10px 0 }
-#roomAccess button { padding:12px 24px; background:#125844; color:#fff3ce; border:0; border-radius:8px }
+#roomAccess :focus-visible { outline:2px solid #8b2a19; outline-offset:3px }
+#roomAccess input:focus-visible { outline:none; filter:drop-shadow(0 2px 0 #962d18) }
+#roomAccess p { font-size:clamp(15px,1.1vw,22px); min-height:3.2em; color:#782519; line-height:1.6; word-break:keep-all }
+#roomAccess a { color:#164d46; padding:10px 0; text-underline-offset:4px; text-decoration-color:#164d4688 }
+#roomAccess .row { margin-top:1.4em; font-size:clamp(16px,1.2vw,22px) }
+#roomAccess button {
+  padding:.74em 1.7em; font-size:1.15em; font-weight:400; color:#442917;
+  background:var(--start-scroll) center/100% 100% no-repeat; border:0; border-radius:0;
+}
+#roomAccess button:disabled { filter:saturate(.35); cursor:progress }
+#roomAccess button:enabled:hover { filter:brightness(1.08) }
+@media(max-width:760px) { #roomAccess { margin:auto } }
+@media(max-height:560px) {
+  #roomAccess { padding:16px 22px }
+  #roomAccess h2 { font-size:25px; margin-bottom:.5em }
+  #roomAccess h2::before { display:none }
+  #roomAccess p { margin:.8em 0 }
+  #roomAccess .row { margin-top:.7em }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #roomAccess[open] { animation:filmEntrance .6s both }
+}

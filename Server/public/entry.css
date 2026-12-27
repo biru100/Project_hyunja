@@ -1,37 +1,31 @@
 /* HYEAN Co., Ltd. · SIL OFL 1.1 · HyeanGungseo-OFL.txt */
 @font-face { font-family:HyeanGungseo; src:url("HyeanGungseo-Regular.woff2") format("woff2"); font-display:swap }
-:root {
-  color-scheme:dark;
-  font:16px/1.55 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
-  color:#edf6ff;
-  background:#0b1527;
-}
+:root { font:16px/1.6 HyeanGungseo,Gungsuh,"궁서",Batang,serif; color:#452c19; background:#08161c }
 * { box-sizing:border-box }
 body {
-  margin:0;
-  background:radial-gradient(ellipse at 50% 0,#173451,transparent 70%);
-  min-height:100vh;
-  min-height:100dvh;
-  display:grid;
-  place-items:center;
-  padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));
-  word-break:keep-all;
+  margin:0; background:url("UI_CinemaMoon.webp") 72% center/cover;
+  min-height:100dvh; display:grid; align-items:center;
+  padding:max(12px,env(safe-area-inset-top)) max(4vw,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(4vw,env(safe-area-inset-left));
+  word-break:keep-all; text-align:center
 }
-main { width:min(100%,420px); min-width:0 }
-header { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:bold; letter-spacing:-.04em }
-header b { font:700 24px/1 serif; color:#59e3ba; border:2px solid; padding:4px; border-radius:4px }
-section { background:#101f36; border:1px solid #304861; border-radius:18px; padding:clamp(20px,6vw,30px); margin:24px 0 16px }
-h1 { font-size:29px; letter-spacing:-.05em; margin:0 }
-p { color:#c8d8ec; margin:8px 0 0 }
-button { width:100%; margin-top:20px; border:0; border-radius:12px; font:inherit; font-size:18px; font-weight:bold; padding:14px; background:#59e3ba; color:#0b192d; cursor:pointer }
-:focus-visible { outline:3px solid #ffd380; outline-offset:3px }
-:root { color-scheme:light; color:#253651 }
-body { background:#124846 url("UI_C01_Landscape_Source_1x.webp") center/cover }
-header { display:block; background:url("UI_C01_Logo_Original_2x.webp") center/contain no-repeat; height:min(30vh,180px); font-size:0 }
-header b { display:none }
-section { background:#ffe7bc url("UI_C01_Paper_Source_1x.webp") center 25%/136% auto; border:4px double #99601d; box-shadow:0 6px 18px #12292450 }
-h1 { font-family:"Noto Serif KR",serif }
-p { color:#634522 }
-button { background:transparent url("UI_S04_Arena_Default_2x.webp") center/210px 100% no-repeat;color:#fff2cd;padding-right:22px }
-
-:root,body,button,input,select,h1,header,header b { font-family:HyeanGungseo,Gungsuh,"궁서",GungsuhChe,"궁서체",Batang,serif }
+main {
+  width:min(100%,425px); min-width:0; padding:clamp(12px,3vw,32px) 4%;
+  border:21px solid transparent; border-image:url("UI_S01_Scroll_Portrait_2x.webp") 48 fill stretch
+}
+header { width:min(78%,240px); aspect-ratio:2.2; margin:0 auto 18px; font-size:0; background:url("UI_C01_Logo_Original_2x.webp") center/contain no-repeat }
+h1 { color:#7a2419; font-size:26px; margin:0 }
+p { margin:7px 0 0; text-wrap:balance }
+button { width:85%; margin-top:15px; border:0; font:inherit; font-size:18px; font-weight:bold; padding:10px 24px 10px 8px; background:transparent url("UI_S04_Arena_Default_2x.webp") center/100% 100% no-repeat; color:#fff2d2; cursor:pointer }
+:focus-visible { outline:3px solid #155644; outline-offset:3px }
+@media (orientation:portrait) {
+  body { background-position:77% top; background-size:auto 85%; background-repeat:no-repeat; align-items:end; justify-items:center; padding-bottom:max(4dvh,env(safe-area-inset-bottom)) }
+}
+@media (orientation:landscape) and (max-height:470px) {
+  main { padding:0 16px; width:65%; border-width:14px }
+  header { width:34dvh; margin:0 auto 4px }
+  button { margin-top:5px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  main { animation:enter .5s ease-out }
+  @keyframes enter { from { opacity:.2; transform:translateY(10px) } }
+}

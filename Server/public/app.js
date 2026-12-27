@@ -3080,7 +3080,7 @@ function update(state) {
   if (wall && state.phase === 'selection' && previous?.phase !== 'selection') {
     const banner = document.createElement('h2');
     banner.className = 'draftBanner';
-    banner.textContent = '문파 선택';
+    banner.textContent = '무공 선택';
     document.querySelector('.wall .arena').append(banner);
     setTimeout(()=>banner.remove(), 2200);
   }

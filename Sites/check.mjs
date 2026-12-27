@@ -38,21 +38,28 @@ try {
     await page.waitForSelector('#join:enabled');
     const text = await page.locator('#join').textContent();
     console.log(width,text,await page.evaluate(()=>[innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight]));
+    await page.waitForSelector('.title.ready');
+    assert.equal(await page.locator('.calligraphy img').getAttribute('src'),'/arena/UI_C01_Logo_Original_2x.webp');
+    await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished)));
     await page.screenshot({path:'Logs/main'+width+'.png',fullPage:true});
     assert.ok(text==='경기 다시 확인' || (live && text==='내 방 입장하기'));
     assert.equal(await page.locator('h1').innerText(),'천하제일 현자대전');
-    const sprites=await page.locator('.sects .sprite').evaluateAll(async items=>{
-      const sheet=new Image();
-      sheet.src='/characters.png?v=23';
-      await sheet.decode();
-      const lastRow=sheet.naturalHeight/34-1;
-      return items.map(item=>{
-        const css=getComputedStyle(item);
-        return [item.parentElement.dataset.sect,css.width===css.height,css.backgroundSize,
-          Math.round(parseFloat(css.backgroundPositionY)*lastRow/100)];
-      });
-    });
-    assert.deepEqual(sprites,[['shaolin',true,'600% auto',2],['hwasan',true,'600% auto',6],['tang',true,'600% auto',9]]);
+    const schools=['shaolin','hwasan','tang'];
+    assert.deepEqual(await page.locator('.sects button').evaluateAll(items=>items.map(b=>b.dataset.sect)),schools);
+    if (!live && width===390) {
+      await page.click('#opening');
+      const film=page.locator('#film');
+      await page.click('#pause');
+      await page.waitForFunction(()=>document.querySelector('#film').getAnimations({subtree:true}).every(a=>a.playState==='paused'));
+      assert.equal(await film.locator('figure').count(),5);
+      await page.click('#pause');
+      await page.click('#film .close');
+      assert.ok(await film.isHidden());
+      await page.click('#opening');
+      await film.evaluate(el=>el.getAnimations({subtree:true}).forEach(a=>a.finish()));
+      await film.waitFor({state:'hidden'});
+      assert.ok(await page.isEnabled('#join'));
+    }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
     if (await page.locator('.host-open').isVisible()) {
       await page.click('.host-open');
@@ -64,6 +71,9 @@ try {
     await page.waitForSelector('details');
     for (const id of ['hwasan','shaolin','tang']) {
       await page.click('#filter [data-sect="'+id+'"]');
+      const artwork=page.locator('.master img');
+      await artwork.evaluate(img=>img.decode());
+      assert.equal(await artwork.getAttribute('src'),'/arena/UI_Cinema'+id[0].toUpperCase()+id.slice(1)+'.webp');
       assert.equal(await page.locator('details').count(),18);
       assert.equal(await page.locator('#cards img').count(),0);
       const sectCards=cards.filter(c=>c.sect===id);

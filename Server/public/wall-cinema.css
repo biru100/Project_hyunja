@@ -1,0 +1,444 @@
+/* The live broadcast keeps its own layout, camera and effects. */
+.film,.chapter,.chapter span { display:none }
+:root {
+  --red-brush:url("UI_S05_School_HwasanConfirmed_2x.webp");
+  --blue-brush:url("UI_S04_Arena_Default_2x.webp");
+  --green-brush:url("UI_S05_School_TangConfirmed_2x.webp");
+  --white-brush:url("UI_L03_Input_Default_2x.webp");
+  --invite-scroll:url("UI_S01_Scroll_Portrait_2x.webp");
+  --start-scroll:url("UI_W06_Start_Default_1x.webp");
+}
+body:has(.wall:not([data-phase=battle])) { background:#08161c }
+#projection:not([data-phase=battle]) {
+  --gold:#e1b86e; --ivory:#fff2d2; --line:#e1b86e66; --silk:#d8d5c0;
+  --night:#08161c; --ink-paper:#33261c; --cinnabar:#8b2a19;
+  --scene:url("UI_CinemaMoon.webp"); --gutter:clamp(14px,3.4vw,92px);
+  position:relative; isolation:isolate; color:var(--ivory); background:var(--night);
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(250px,24vw,510px);
+  grid-template-rows:auto minmax(0,1fr); gap:clamp(12px,2.4dvh,36px) var(--gutter);
+  width:100%; max-width:none; height:100dvh; min-height:525px;
+  padding:clamp(12px,2.6dvh,42px) var(--gutter) clamp(16px,5dvh,84px);
+}
+.wall:not([data-phase=battle]) .film {
+  position:absolute; display:block; inset:0; z-index:-1; overflow:hidden; pointer-events:none;
+  background:var(--scene) 72% 50%/cover no-repeat;
+}
+@media (min-width:761px) {
+  .wall:not(.live,.preview,.final) .film {
+    right:18%; background-position:84% center;
+    mask-image:linear-gradient(90deg,black 86%,transparent);
+  }
+}
+.wall .film::before {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(180deg,#030e16db,transparent 26%,transparent 58%,#040d15ed),
+    linear-gradient(90deg,#050f17a6,transparent 56%,#04101569);
+}
+.wall[data-phase=waiting] .film i {
+  width:3px; height:3px; border-radius:50%; background:#ffe5a6; position:absolute; top:76%; left:32%;
+  box-shadow:-9vw -11vh 2px #fff4ca,12vw -8vh 1px #f3c882,5vw 6vh 4px 1px #ffc975,20vw 4vh 2px #ffe4a3;
+  animation:fireflies 12s -4s ease-in-out infinite;
+}
+.wall[data-phase=waiting] .film i:nth-child(2) { left:48%; top:62%; animation-delay:-9s }
+.wall[data-phase=waiting] .film i:nth-child(3) { left:20%; top:57%; animation-delay:-1s }
+@keyframes fireflies {
+  from { opacity:0; transform:translate(3vw,8vh) }
+  35% { opacity:.85 }
+  to { opacity:0; transform:translate(-8vw,-14vh) }
+}
+@keyframes filmEntrance { from { opacity:0; transform:translateY(.18em) } }
+@keyframes titleInk { from { opacity:0; transform:scale(.92); filter:blur(8px) } }
+@keyframes sealPress { from { opacity:0; transform:scale(1.9) rotate(10deg) } }
+
+/* Chapter strip and common controls */
+main.wall:not([data-phase=battle]) header {
+  color:var(--ivory); background:none; border:0;
+  padding:0 0 clamp(10px,1.8vh,32px); border-radius:0; gap:12px; text-shadow:0 1px 5px #000;
+}
+main.wall.embedded:not([data-phase=battle]) header { padding-right:80px }
+.wall:not([data-phase=battle]) :is(.brand,.log) { display:none }
+.wall:not([data-phase=battle]) .chapter { display:block; white-space:nowrap; font-size:clamp(17px,1.65vw,36px); letter-spacing:.06em }
+.wall:not(.preview,.final,.live) .opening,.wall[data-phase=selection] .draft,
+.wall[data-phase=zone] .territory,.wall.final .epilogue { display:flex; align-items:center; gap:.85em; animation:filmEntrance .6s both }
+.chapter b {
+  padding:.4em 1.5em .4em .72em; font-size:.86em; font-weight:400; margin-right:-.85em;
+  color:#fff0d7; background:var(--red-brush) center/100% 100% no-repeat; text-shadow:none;
+}
+#projection.wall:not([data-phase=battle]) header .row {
+  flex-direction:row; gap:clamp(10px,1.6vw,38px); margin:0;
+  padding:0; background:none; align-items:center; white-space:nowrap;
+}
+main.wall:not([data-phase=battle]) #roomCodePanel {
+  color:var(--silk); background:transparent; border:none; padding:0; font-size:clamp(14px,1.3vw,24px);
+}
+.wall:not([data-phase=battle]) #roomCode { color:#ffda85; font-size:clamp(25px,2.9vw,60px); letter-spacing:.12em }
+.wall:not([data-phase=battle]) #count { font-size:clamp(15px,1.3vw,29px); font-weight:400 }
+main.wall:not([data-phase=battle]) #connection { color:#ffac76; font-weight:400; font-size:clamp(13px,1vw,19px) }
+main.wall:not([data-phase=battle]) #connection.online { color:#9ed9c3 }
+#projection:not([data-phase=battle]) :is(#soundToggle,#mixOpen),
+.wall:not([data-phase=battle]) #honours button,#botDialog button,.wall:not([data-phase=battle]) #mixPanel button {
+  color:#fff6dd; border:none; border-radius:0; background:var(--blue-brush) center/100% 100% no-repeat;
+  font-size:clamp(14px,1.05vw,20px); padding:.53em 1.65em .53em .95em; white-space:nowrap;
+}
+#projection:not([data-phase=battle]) #soundToggle[aria-pressed=true] { background:var(--green-brush) center/100% 100% no-repeat }
+.wall:not([data-phase=battle]) :is(button,a,select,input):focus-visible,#botDialog :focus-visible { outline:2px solid #ffc46d; outline-offset:2px }
+.wall:not([data-phase=battle]) :is(dialog,#invite,#closed) :focus-visible,#botDialog :focus-visible { outline-color:#812712 }
+.wall:not([data-phase=battle]) :is(button:enabled,a):hover,#botDialog button:hover { filter:brightness(1.2) }
+main.wall:not([data-phase=battle]) .arena { background:none; border:none; border-radius:0; height:auto; min-height:0; overflow:hidden }
+.wall:not([data-phase=battle]) #notice:not(:empty) {
+  z-index:8; top:48%; background:var(--blue-brush) center/100% 100% no-repeat; color:#fff2d2;
+  padding:1em 15% 1em 7%; word-break:keep-all;
+}
+.wall:not([data-phase=battle]):has(#connection.online) #notice,.wall:not([data-phase]) aside,
+.wall:not(.preview,.final,.live) :is(#map,.overlay),.wall[data-phase=zone] :is(#map,.overlay),
+.wall[data-phase=selection] :is(#map,.legend) { visibility:hidden }
+
+/* Prologue. Keep the swordsman clear until the roster needs more space. */
+main.wall:not(.live) #lobby {
+  inset:0; background:none; border:0; color:var(--ivory);
+  padding:0 0 2px; gap:clamp(10px,1.8vh,38px); justify-content:flex-end;
+}
+.film-title {
+  position:relative; isolation:isolate; margin:auto 0 auto 2vw;
+  width:min(38vw,66dvh,840px); animation:filmEntrance 1s both;
+}
+.film-title::before {
+  content:""; position:absolute; z-index:-1; inset:-7% -27% 3% -5%;
+  background:#ffedce var(--sheet) center/cover; mask:var(--white-brush) center/100% 100% no-repeat;
+  transform:rotate(-8deg); animation:inkSweep .85s ease-out both;
+}
+.film-title img { display:block; width:100%; height:auto; animation:titleInk .75s .25s both }
+@keyframes inkSweep { from { clip-path:inset(0 100% 0 0) } }
+.wall #lobby:not(.counting) .lobby-title { display:flex; flex-wrap:wrap; gap:.3em 1.5em; align-items:baseline }
+.wall #lobby:not(.counting) #countdown { color:var(--ivory); font-weight:400; font-size:clamp(23px,2.1vw,48px) }
+.wall #lobby:not(.counting) #lobbyHint { color:var(--silk); text-align:left; text-shadow:0 2px 4px black }
+.wall #lobby .lobby-total { justify-content:flex-start; gap:1.4em; padding:0; border:none }
+.wall #lobby .lobby-total span { flex:none; color:var(--gold); background:none; border:0; text-align:left; padding:0; font-size:clamp(14px,1.3vw,26px) }
+.wall #lobby #editing { color:var(--silk); border-left:1px solid var(--line); padding-left:1.4em }
+.wall #roster {
+  flex-shrink:1; min-height:4em; max-height:30vh; border:none; padding:0 3px 0 0;
+  gap:6px 10px; scrollbar-color:var(--gold) #09141899;
+  grid-template-columns:repeat(auto-fill,minmax(clamp(134px,11vw,240px),1fr));
+}
+.wall #roster:empty::before { color:var(--silk); font-size:clamp(14px,1.1vw,22px) }
+.wall #roster li {
+  border:none; border-radius:0; padding:.43em 18% .43em .85em; line-height:1.25;
+  text-align:left; font-weight:400; color:var(--ink-paper); background:var(--white-brush) center/100% 100% no-repeat;
+}
+.wall #roster li:last-child { animation:filmEntrance .32s both }
+.wall #roster li small { color:var(--cinnabar) }
+.wall #lobby:has(#roster li:nth-child(10)) .film-title { width:min(29vw,48dvh) }
+.wall #lobby:has(#roster li:nth-child(26)) .film-title { display:none }
+.wall #roster:has(li:nth-child(10)) {
+  padding:.5em; gap:0 10px; scrollbar-color:#834528 #e7c596;
+  border:clamp(12px,1.4vw,28px) solid transparent; border-image:url("UI_S01_Scroll_Landscape_2x.webp") 48 fill stretch;
+}
+.wall #roster:has(li:nth-child(26)) { max-height:none; flex:1 }
+.wall #roster:has(li:nth-child(10)) li {
+  padding:.45em .35em; border-bottom:1px solid #72341042; background:none; text-align:center;
+}
+.wall #lobby.counting > :not(.lobby-title) { display:none }
+.wall #lobby.counting .lobby-title {
+  align-items:center; text-align:center; gap:1.25em;
+  background:radial-gradient(ellipse at center,#061418cc,transparent 70%); animation:filmEntrance .5s both;
+}
+.wall #lobby.counting #countdown {
+  color:var(--cinnabar); font-weight:400; font-size:clamp(30px,4.6vw,92px);
+  padding:.75em 1.65em .8em; border:0; text-shadow:none; box-shadow:none;
+  background:var(--handles) center/100% 100% no-repeat,var(--scroll-paper) center/90% 81% no-repeat;
+  animation:titleInk .55s both;
+}
+.wall #lobby.counting #lobbyHint { color:var(--silk); background:none; font-size:clamp(15px,1.4vw,30px); text-align:center; text-shadow:0 2px 5px black }
+
+/* QR stays stationary. The white quiet zone is independent of the frame. */
+main.wall:not([data-phase=battle]) aside { gap:clamp(8px,1.6vh,22px); padding:0; min-width:0 }
+main.wall:not([data-phase=battle]) :is(#invite,#closed) {
+  min-height:0; padding:clamp(8px,1.6dvh,22px) clamp(5px,.72vw,20px);
+  gap:clamp(6px,1.25vh,20px); justify-content:safe center; overflow-y:auto;
+  background:none; color:var(--ink-paper); border:clamp(14px,1.45vw,36px) solid transparent;
+  border-image:var(--invite-scroll) 48 fill stretch; border-radius:0; filter:drop-shadow(0 7px 10px #0210194d);
+}
+main.wall:not([data-phase=battle]) #invite #qr {
+  width:min(90%,31dvh); max-width:none; height:auto; flex:none; border-radius:0;
+  background:white; border:none; padding:4px; margin:2px auto;
+}
+main.wall:not([data-phase=battle]) #invite:has(#fill:not([hidden]),#botSetup:not([hidden])) #qr { width:min(86%,26dvh) }
+.wall:not([data-phase=battle]) #invite .camera { display:none }
+main.wall:not([data-phase=battle]) #invite #join {
+  font-size:clamp(16px,1.45vw,32px); margin:.3em 0 0; line-height:1.35; font-weight:400;
+  color:var(--cinnabar); word-break:keep-all; text-wrap:balance;
+}
+main.wall:not([data-phase=battle]) #invite #link {
+  width:100%; padding:0; margin:0; border:0; font-size:clamp(12px,.92vw,19px); color:#164d46;
+  line-height:1.35; text-wrap:balance; text-decoration-color:#164d4677; text-underline-offset:3px;
+}
+main.wall:not([data-phase=battle]) #invite #spectators { color:#4d3824; font-weight:400; font-size:clamp(14px,1vw,24px) }
+main.wall:not([data-phase=battle]) #invite :is(#fill,#botSetup,#start,#startWithBots),.wall.final #closed #next {
+  border-radius:0; background:var(--start-scroll) center/100% 100% no-repeat;
+  color:var(--ink-paper); font-size:clamp(14px,1.2vw,27px); line-height:1.25;
+  min-height:clamp(42px,6.4dvh,90px); flex:none; border:none; box-shadow:none;
+  margin:0; padding:.65em 8%; width:100%; word-break:keep-all; font-weight:400;
+}
+main.wall:not([data-phase=battle]) #invite :is(#fill,#botSetup,#startWithBots:has(~ #start:enabled)) {
+  font-size:clamp(13px,1.04vw,24px); min-height:38px; color:#fff3d9; padding:.65em 16% .65em 5%;
+  background:var(--blue-brush) center/100% 100% no-repeat;
+}
+.wall #fill span { background:none; color:#fff3d9 }
+main.wall:not([data-phase=battle]) #invite #start:disabled {
+  color:#494744; background-image:url("UI_W06_Start_Disabled_1x.webp"); cursor:default;
+}
+main.wall:not([data-phase=battle]) #invite #start:enabled { font-size:clamp(19px,1.65vw,35px); padding-block:.54em }
+
+/* Draft and deployment */
+#projection.preview { --scene:url("UI_CinemaGate.webp") }
+.wall.preview #desk { gap:.5em }
+.wall.preview #desk>div {
+  background:none; color:var(--ivory); border:0; text-shadow:0 2px 4px #000;
+  padding:clamp(5px,1.1vh,26px); border-radius:0;
+}
+.wall.preview #desk #schoolTitle { color:var(--ivory); font-size:clamp(16px,1.4vw,30px); font-weight:400 }
+.wall.preview #schoolTitle::before { display:none }
+.wall[data-phase=zone] #schoolTitle { justify-content:center }
+.wall.preview #schoolCounts b { font-size:clamp(21px,2vw,46px); margin-top:.2em; font-weight:400 }
+/* Reuse the live school totals from #desk instead of showing a still battle frame. */
+.wall[data-phase=selection] aside { display:contents }
+.wall[data-phase=selection] #invite { grid-area:2/2 }
+.wall[data-phase=selection] :is(.arena,#desk) { grid-area:2/1 }
+main.wall[data-phase=selection] .arena { background:radial-gradient(ellipse,#07151ca8,transparent 72%) }
+.wall[data-phase=selection] #desk { align-self:center; align-items:center; z-index:1; pointer-events:none; overflow:visible }
+.wall[data-phase=selection] #desk .schools { background:none; border:0; width:94%; padding:0 }
+.wall[data-phase=selection] #desk #schoolTitle {
+  font-size:clamp(16px,1.6vw,36px); justify-content:center; margin-bottom:clamp(12px,3.5vh,64px);
+  color:var(--gold); letter-spacing:.25em; text-shadow:0 2px 6px black;
+}
+.wall[data-phase=selection] #schoolTitle::before { display:none }
+.wall[data-phase=selection] #schoolCounts {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(9px,1.7vw,60px); margin:0;
+}
+.wall[data-phase=selection] .hwasan { --portrait:url("UI_CinemaHwasan.webp"); --brush:var(--red-brush) }
+.wall[data-phase=selection] .shaolin { --portrait:url("UI_CinemaShaolin.webp"); --brush:url("UI_S05_School_ShaolinConfirmed_2x.webp") }
+.wall[data-phase=selection] .tang { --portrait:url("UI_CinemaTang.webp"); --brush:var(--green-brush) }
+.wall[data-phase=selection] #schoolCounts>div {
+  position:relative; isolation:isolate; display:grid; grid-template-columns:1fr auto; align-items:center;
+  background:radial-gradient(ellipse at center,color-mix(in srgb,var(--sect) 36%,transparent),transparent 70%);
+  gap:1.6dvh 0; padding:0 17% 1dvh 5%; border:none;
+  animation:filmEntrance .7s 1.68s both;
+}
+.wall[data-phase=selection] #schoolCounts>div:nth-child(2) { animation-delay:1.81s }
+.wall[data-phase=selection] #schoolCounts>div:nth-child(3) { animation-delay:1.94s }
+.wall[data-phase=selection] #schoolCounts>div::before {
+  content:""; grid-column:1/-1; height:min(32dvh,20vw); margin:0 -15%;
+  background:var(--portrait) center/contain no-repeat; transform:scale(1.08); filter:drop-shadow(0 4px 8px #0007);
+}
+.wall[data-phase=selection] #schoolCounts>div::after {
+  content:""; position:absolute; inset:auto -9% -.52em -2%; z-index:-1; height:clamp(46px,4.95vw,120px);
+  background:var(--brush) center/100% 100% no-repeat;
+}
+.wall[data-phase=selection] #schoolCounts small { color:var(--ivory); font-size:clamp(16px,1.67vw,40px); font-weight:400; text-align:left; white-space:nowrap }
+.wall[data-phase=selection] #schoolCounts small::after { display:none }
+.wall[data-phase=selection] #schoolCounts b { font-size:clamp(22px,2.65vw,62px); margin:0; color:var(--ivory) }
+.wall[data-phase=selection] #schoolCounts b::after { content:"명"; font-size:.53em; margin-left:.22em }
+.wall[data-phase=selection] #desk #support {
+  max-width:94%; padding:.55em .8em .25em; color:#ffdc90; font-size:clamp(13px,1.12vw,24px);
+}
+.wall[data-phase=selection] .overlay {
+  top:0; bottom:0; left:0; right:0; flex-direction:column; pointer-events:none;
+  gap:0; color:var(--ivory); text-shadow:0 2px 6px #000; font-weight:400; font-size:clamp(19px,2.4vw,54px);
+}
+.wall[data-phase=selection] .overlay::after,.wall[data-phase=selection] #tick { height:16%; display:grid; align-items:center }
+.wall[data-phase=selection] .overlay::after {
+  content:"휴대폰에서 증강 다섯 장과 필살기 한 장을 선택하세요"; color:var(--silk); font-size:.68em;
+}
+.wall .draftBanner { display:none }
+.wall.preview[data-phase=selection] .draftBanner {
+  display:grid; place-content:center; text-align:center; inset:0; transform:none;
+  background:radial-gradient(ellipse,#040c15cc,transparent 75%); color:var(--ivory); font-weight:400;
+  font-size:clamp(32px,5.7vw,116px); letter-spacing:.1em; box-shadow:none; border:0;
+  text-shadow:0 2px 14px #000; animation:titleInk .72s both,reveal .42s 1.63s reverse forwards;
+}
+.wall[data-phase=selection]:has(.draftBanner) :is(.overlay,#desk) { animation:reveal .45s 1.7s both }
+.wall.preview .draftBanner::before {
+  content:"제 일 장"; color:#fff4cc; font-size:.33em; padding:.5em 1.7em .5em 1em;
+  margin:0 auto .5em; background:var(--red-brush) center/100% 100% no-repeat;
+}
+.wall.preview #zones {
+  background:radial-gradient(ellipse,#041118c9,transparent 75%); border-radius:0; gap:1.4cqh;
+  padding:clamp(8px,1.6vh,24px) 3%; animation:filmEntrance .4s both;
+}
+.wall.preview #zones .row { line-height:1.1; color:var(--ivory) }
+.wall.preview :is(#zoneTitle,#zoneTime) { font-weight:400; font-size:clamp(18px,4.8cqh,46px) }
+.wall.preview #zoneClock { height:4px; border:0; appearance:none; background:#306062; accent-color:var(--gold) }
+.wall.preview #zoneClock::-webkit-progress-bar { background:#306062 }
+.wall.preview #zoneClock::-webkit-progress-value { background:var(--gold) }
+.wall.preview #zoneClock::-moz-progress-bar { background:var(--gold) }
+.wall.preview #zoneTime { color:var(--gold) }
+.wall.preview #zoneMap { width:min(100%,110cqh); border-radius:0; overflow:visible; background-color:transparent }
+/* The arena art is 16:9 inside an 8:5 SVG. Frame just the art without moving its zone lines. */
+.wall.preview #zoneMap svg { background:linear-gradient(transparent 5%,#09182b55 5% 95%,transparent 95%) }
+.wall.preview #zoneMap::before {
+  content:""; position:absolute; inset:1.325cqw -1.8cqw; pointer-events:none;
+  border:2cqw solid transparent; border-image:url("UI_S01_Scroll_Landscape_2x.webp") 46 stretch;
+}
+.wall.preview #zoneMap button {
+  border:none; box-shadow:none; padding-right:2cqw; text-shadow:0 1px 3px #061118;
+  background:var(--blue-brush) center/100% 100% no-repeat;
+}
+.wall.preview #zoneChoice { font-weight:400; color:var(--ivory); font-size:clamp(16px,3.7cqh,40px) }
+.wall.preview #zoneHint { color:var(--silk); font-size:clamp(14px,2.6cqh,25px); line-height:1.3; max-width:48em; text-wrap:balance }
+@container (max-height:490px) {
+  .wall.preview #zoneMap { width:min(100%,106cqh) }
+}
+
+/* Keep the knockout replay above the final title until playback ends. */
+#projection.final { --scene:url("UI_CinemaDawn.webp") }
+.wall.final #map { opacity:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .wall.final.ending #map { animation:closeUp 1s ease-out both,reveal .5s .58s reverse both }
+}
+.wall.final #outcome {
+  background:radial-gradient(ellipse,#06131bc9,transparent 75%);
+  color:var(--ivory); gap:clamp(5px,1.45vh,24px); padding:1.6vh 2vw;
+  text-shadow:0 2px 8px #000a;
+}
+.wall.final #outcome #verdict { display:none }
+.wall.final #outcome::before {
+  width:2em; color:#892f17; background:url("UI_R04_Medallion_Gold_2x.webp") center/contain no-repeat;
+  font-size:clamp(26px,5.6dvh,75px); text-shadow:none; line-height:1;
+}
+.wall.final.ending #outcome::before { animation:sealPress .45s .88s both }
+.wall.final #outcome #winner {
+  color:var(--ivory); font-size:clamp(28px,min(5.1vw,8.5vh),108px);
+  text-shadow:0 3px 14px #0009; -webkit-text-stroke:0; font-weight:400; word-break:keep-all;
+}
+.wall.final.ending #winner { animation:titleInk .84s 1.12s both }
+.wall.final #outcome #prologue { color:var(--silk); font-weight:400; letter-spacing:.04em }
+.wall.final #outcome #quote { color:#ffda8e; font-weight:400; text-wrap:balance; word-break:keep-all }
+.wall.final #leaders { margin-top:.4em; font-size:clamp(14px,1.2vw,25px) }
+.wall.final #leaders>div {
+  background:var(--blue-brush) center/100% 100% no-repeat; border:none; border-radius:0;
+  width:min(100%,22em); padding:.65em 3.1em .65em 1.15em;
+}
+.wall.final #leaders :is(b,strong) { color:#ffdc94; font-weight:400 }
+.wall.final #leaders span { font-weight:400 }
+.wall.final #honours { width:min(90%,900px); gap:clamp(5px,1vh,16px) }
+.wall.final #honours .row { justify-content:center; flex-wrap:wrap; gap:6px }
+.wall.final #outcome #journey { color:var(--silk) }
+.wall.final #chart { background:#051318c9 }
+main.wall.final #closed {
+  border:none; background:url("UI_R03_Result_Landscape_2x.webp") center/100% 100% no-repeat;
+  padding:clamp(16px,2.35vw,62px);
+}
+.wall.final #phase { color:var(--cinnabar); font-size:clamp(16px,1.5vw,34px); font-weight:400 }
+.wall.final #summary { color:var(--ink-paper); font-size:clamp(27px,2.65vw,58px); font-weight:400 }
+.wall.final :is(#note,#bots) { color:#583418; font-size:clamp(14px,1.1vw,25px); text-wrap:balance }
+.wall.final #bots:empty { display:none }
+
+/* Dialogs use the same material as the invite. */
+.wall:not([data-phase=battle]) #mixPanel,#botDialog,.wall.final #history {
+  --ink:#35271c; --sea:#125844; --amber:#8c301a;
+  --dim:#61432a; --edge:#b18044; color-scheme:light;
+  border:clamp(16px,1.7vw,34px) solid transparent; border-image:var(--invite-scroll) 48 fill stretch;
+  background:none; color:var(--ink); text-shadow:none; padding:clamp(12px,1.3vw,32px); border-radius:0;
+}
+.wall:not([data-phase=battle]) #mixPanel::backdrop,#botDialog::backdrop,.wall.final #history::backdrop {
+  background:#020a10c9; backdrop-filter:blur(4px);
+}
+.wall:not([data-phase=battle]) #mixPanel p { color:var(--dim) }
+.wall:not([data-phase=battle]) #mixPanel details { border-color:var(--edge) }
+#botGroups fieldset,#botGroups select { border-radius:0; background:#fff5da8c; color:var(--ink) }
+#botDialog button:last-child,.wall:not([data-phase=battle]) #mixPanel form button {
+  color:var(--ink); background:var(--start-scroll) center/100% 100% no-repeat; padding:.76em 2em;
+}
+
+@media (min-width:761px) {
+  .wall:is([data-phase=countdown],[data-phase=selection]) #invite,.wall.final #closed {
+    max-height:min(100%,clamp(420px,36vw,790px)); margin-block:auto;
+  }
+}
+@media (max-height:690px) {
+  #projection:not([data-phase=battle]) { padding-block:10px 14px; row-gap:12px }
+  main.wall:not([data-phase=battle]) :is(#invite,#closed) { gap:5px; padding:7px }
+  main.wall:not([data-phase=battle]) #invite #qr { width:min(85%,28dvh) }
+  main.wall:not([data-phase=battle]) #invite #join { margin-top:0 }
+  .wall.final #outcome { gap:6px }
+  .wall.final #outcome::before { font-size:22px }
+}
+@media (max-width:1000px) {
+  #projection:not([data-phase=battle]) { --gutter:2vw; grid-template-columns:minmax(0,1fr) 232px }
+  main.wall:not([data-phase=battle]) header { flex-wrap:wrap; gap:8px }
+  #projection.wall:not([data-phase=battle]) header .row { gap:10px; margin-left:auto }
+  .wall:not([data-phase=battle]) #roomCodePanel { gap:6px }
+  #projection:not([data-phase=battle]) :is(#soundToggle,#mixOpen) { padding-inline:.55em 1.3em }
+  main.wall:not([data-phase=battle]) #invite #startWithBots { font-size:13px }
+  .wall #lobby:not(.counting) #lobbyHint { font-size:14px }
+  .wall[data-phase=selection] #schoolCounts>div { grid-template-columns:1fr; gap:4px; padding:0 8% 0 0 }
+  .wall[data-phase=selection] #schoolCounts small { text-align:center; padding-top:8px }
+  .wall[data-phase=selection] #schoolCounts>div::after { height:68px; bottom:-7px }
+  .wall #roster { grid-template-columns:repeat(auto-fill,minmax(120px,1fr)) }
+}
+@media (max-width:760px) {
+  #projection:not([data-phase=battle]) {
+    --gutter:4vw; display:flex; flex-direction:column; height:auto;
+    min-height:100dvh; padding-block:14px 24px; gap:16px;
+  }
+  .wall:not([data-phase=battle]) .film { background-position:79% top; background-size:auto max(70dvh,510px) }
+  .wall .film::before {
+    background:linear-gradient(#040d16e6,#040d1699 105px,transparent 195px,#06131ba6 315px,#08161c max(500px,66dvh)),
+      linear-gradient(90deg,#06131ab8,transparent 82%);
+  }
+  main.wall:not([data-phase=battle]) header { justify-content:space-between }
+  main.wall.embedded:not([data-phase=battle]) header { padding-right:0 }
+  main.wall.embedded:not([data-phase=battle]) .chapter { width:100%; padding-block:4px 12px }
+  #projection.wall:not([data-phase=battle]) header .row { justify-content:space-between; flex:1 0 auto; min-width:0; gap:6px }
+  main.wall:not([data-phase=battle]) header #count { font-size:14px }
+  main.wall:not([data-phase=battle]) #roomCodePanel { order:1; width:100%; justify-content:center }
+  .wall:not([data-phase=battle]) .chapter { margin-right:8px }
+  main.wall:not([data-phase=battle]) .arena { flex:none; min-height:245px }
+  main.wall:not(.live) #lobby { position:relative; gap:9px; padding:0 }
+  .wall:not(.live) .film-title { margin:2vh 0 1.7vh 3vw; width:min(53vw,280px) }
+  .wall #lobby:has(#roster li:nth-child(10)) .film-title { width:48vw }
+  .wall #lobby:not(.counting) #countdown { font-size:21px }
+  .wall #lobby:not(.counting) #lobbyHint { font-size:13px }
+  .wall #lobby .lobby-total,.wall #lobby .lobby-title,.wall #roster:empty::before { text-shadow:0 2px 4px black }
+  .wall #roster,.wall #roster:has(li:nth-child(26)) { min-height:0; max-height:25dvh; flex:auto; padding-block:3px; gap:5px }
+  .wall #lobby.counting { min-height:275px }
+  .wall #lobby.counting #countdown { font-size:clamp(20px,6.6vw,36px) }
+  main.wall:not([data-phase=battle]) :is(#invite,#closed) { gap:8px; padding:16px 6vw; flex:none }
+  main.wall.final #closed { padding:44px 8vw }
+  main.wall:not([data-phase=battle]) #invite #qr { width:min(58%,216px) }
+  main.wall:not([data-phase=battle]) #invite :is(#fill,#botSetup,#start,#startWithBots),.wall.final #closed #next { min-height:44px }
+  main.wall[data-phase=selection] .arena { height:max(326px,65vw) }
+  .wall[data-phase=selection] .overlay { font-size:18px }
+  .wall[data-phase=selection] #invite { grid-area:3/1 }
+  .wall[data-phase=selection] #desk .schools { width:97% }
+  .wall[data-phase=selection] #desk #schoolCounts { gap:6px }
+  .wall[data-phase=selection] #desk #schoolCounts>div { padding:0 6% 0 0; gap:2px }
+  .wall[data-phase=selection] #desk #schoolCounts small { font-size:15px; padding-top:5px }
+  .wall[data-phase=selection] #desk #schoolCounts>div::after { height:61px; inset:auto -6% -6px -1% }
+  .wall[data-phase=selection] #desk #schoolCounts b { font-size:21px }
+  .wall[data-phase=selection] #desk #schoolCounts>div::before { height:clamp(90px,28vw,205px) }
+  .wall[data-phase=selection] #desk #schoolTitle { font-size:15px; margin-bottom:8px }
+  .wall[data-phase=selection] .overlay::after { font-size:12px; text-wrap:balance }
+  #projection[data-phase=selection] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto }
+  .wall[data-phase=selection] .overlay::after,.wall[data-phase=selection] #tick { height:14%; line-height:1.15 }
+  main.wall[data-phase=zone] .arena { height:clamp(320px,87vw,570px) }
+  .wall.preview #zoneMap { width:min(100%,96cqh) }
+  main.wall.final .arena { min-height:0 }
+  .wall.final #outcome { position:relative; padding:20px 10px; gap:10px }
+  .wall.final #outcome::before { font-size:25px }
+  .wall.final #outcome #winner { font-size:clamp(24px,7vw,40px) }
+  .wall.final #outcome #quote { font-size:18px }
+  .wall.final #leaders { margin-top:0 }
+  .wall.final #leaders>div { width:100% }
+  .wall.final #honours { width:100%; gap:7px }
+  .wall.final #honours button { padding:.6em 1.4em .6em .8em }
+}
+@media (max-width:359px) {
+  #projection.wall:not([data-phase=battle]) header .row { flex-wrap:wrap }
+  main.wall:not([data-phase=battle]) #connection.online { font-size:12px }
+  #projection:not([data-phase=battle]) :is(#soundToggle,#mixOpen) { padding-inline:6px; font-size:13px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .wall:not([data-phase=battle]) *::before,.wall:not([data-phase=battle]) *::after { animation:none!important }
+  .wall.preview[data-phase=selection] .draftBanner { display:none }
+}
