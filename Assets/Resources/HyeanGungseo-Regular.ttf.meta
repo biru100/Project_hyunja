@@ -1,0 +1,21 @@
+fileFormatVersion: 2
+guid: f8a8ff694352438f8da00eda16962019
+TrueTypeFontImporter:
+  externalObjects: {}
+  serializedVersion: 4
+  fontSize: 20
+  includeFontData: 1
+  fontNames:
+  - Hyean Gungseo
+  fallbackFontReferences: []
+  fontRenderingMode: 0
+  characterSpacing: 0
+  characterPadding: 1
+  fontTextureCase: -2
+  customCharacters:
+  ascentCalculationMode: 1
+  useLegacyBoundsCalculation: 0
+  shouldRoundAdvanceValue: 1
+  userData:
+  assetBundleName:
+  assetBundleVariant:

@@ -84,7 +84,7 @@ try {
   await wall.waitForFunction(()=>frame.alive===16);
   await opponent.waitForFunction(()=>frame.kills===1 && document.getElementById('killBonus').textContent==='1킬 · 공격력 +1');
   assert.equal(await runner.textContent('#killBonus'),'');
-  assert.ok((await painted(wall)).some(([text])=>text==='현자2 #2'));
+  assert.ok((await painted(wall)).some(([text])=>text==='현자2'));
   await phone.waitForFunction(()=>frame.record);
   assert.ok(!(await painted(phone)).some(([,color])=>color==='#ffdf47'));
   for (const id of [2,3]) {
@@ -95,9 +95,10 @@ try {
     assert.ok((await phone.textContent('#name')).includes('관전 중 · 현자'+id));
   }
   // Keep the runner at the edge so both phone cameras see the entire stealth effect.
-  Object.assign(near,{x:RULES.width-120,y:300,mode:'guard',augment:'shaolin',hair:2});
+  // Discard the previous clan's active sword pose when forcing a mid-fight clan change.
+  Object.assign(near,{cut:null,x:RULES.width-120,y:300,mode:'guard',augment:'shaolin',hair:2});
   // With cards equipped only Tang's evade enters stealth.
-  Object.assign(match.players[2],{x:RULES.width-60,y:300,mode:'guard',target:near,
+  Object.assign(match.players[2],{cut:null,x:RULES.width-60,y:300,mode:'guard',target:near,
     augment:'tang',cards:['T01','T04','T07','T10','T14','TU1']});
   const pages = [runner,opponent,phone,wall];
   await Promise.all(pages.map(p=>p.waitForFunction(x=>frame.players.some(p=>p.id===3 && p.x===x),RULES.width-60)));

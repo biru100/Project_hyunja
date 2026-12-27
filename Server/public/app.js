@@ -131,6 +131,7 @@ if (!wall) emojis.forEach((emoji,i) => {
   };
   $('reactions').append(button);
 });
+let awaitingEntrance = false;
 let choosing = false, canAugment = false, allowBots = false;
 // Where each fighter was drawn when the newest state arrived, to glide from there.
 let glide = new Map(), arrived = 0, tickArrived = 0;
@@ -347,6 +348,19 @@ const cardCategories = [
   {category:'필살기', condition:'경기당 한 번 직접 사용'}
 ];
 
+// A short seal identifies each move even while its animated example loads.
+const cardMarks = {
+  H01:'돌진', H02:'속검', H03:'분광', H04:'강검', H05:'유운', H06:'장검',
+  H07:'검막', H08:'반전', H09:'차력', H10:'잔향', H11:'청심', H12:'호신',
+  H13:'낙영', H14:'회풍', H15:'잔영', HU1:'일섬', HU2:'연참', HU3:'무영',
+  S01:'속발', S02:'개산', S03:'백보', S04:'파산', S05:'연권', S06:'정심',
+  S07:'금강', S08:'반탄', S09:'천근', S10:'역근', S11:'파벽', S12:'강기',
+  S13:'포효', S14:'도강', S15:'강보', SU1:'나한', SU2:'회생', SU3:'복마',
+  T01:'쌍독', T02:'확산', T03:'추혼', T04:'오독', T05:'잔독', T06:'전이',
+  T07:'독무', T08:'반혼', T09:'독막', T10:'지독', T11:'경신', T12:'해독',
+  T13:'연막', T14:'잠영', T15:'봉독', TU1:'귀원', TU2:'천리', TU3:'화우'
+};
+
 function cardPicker(state,previous) {
   const round=state.round;
   const done=state.cards.length===round;
@@ -355,7 +369,14 @@ function cardPicker(state,previous) {
   if(previous?.round!==round){
     choosing=false;
     $('picker').close();
-    label('pickerTitle',category+' 선택');
+    $('picker').classList.toggle('final-choice', round === 6);
+    $('picker').dataset.sect=state.players.find(p=>p.id===state.selfId)?.augment || document.body.dataset.sect || '';
+    const school=document.createElement('span');
+    school.className='picker-school';
+    school.textContent=augments.get($('picker').dataset.sect)?.name || '';
+    const type=document.createElement('small');
+    type.textContent=category;
+    $('pickerTitle').replaceChildren(school, ' '+title, type);
     const sword=round===1&&state.options?.[0]?.sect==='hwasan';
     label('pickerCondition',sword?'같은 적 연속 검격 시 처치 보너스 +2까지 매 타격, 초과분은 초당 1회':condition);
     $('picker').querySelector('.eyebrow').textContent=round+' / '+cardCategories.length;
@@ -364,6 +385,7 @@ function cardPicker(state,previous) {
       button.dataset.choice=c.id;
       const preview=document.createElement('span');
       preview.className='preview';
+      preview.dataset.mark=cardMarks[c.id] || c.name[0];
       preview.setAttribute('aria-hidden','true');
       const img=new Image();
       img.alt='';
@@ -469,24 +491,45 @@ function setMode(player) {
   });
 }
 
+let plannedMode = null;
+
+function requestMode(mode, start) {
+  if (!active || ws.readyState !== WebSocket.OPEN) return;
+  seq++;
+  pending.set(seq, start);
+  sent++;
+  label('latency', '전략 전송 중');
+  report();
+  ws.send(JSON.stringify({type:'choose',mode,seq}));
+}
+
+function applyPlan(player) {
+  const choice = plannedMode;
+  plannedMode = null;
+  if (choice !== player.mode) requestMode(choice,performance.now());
+}
+
 for (const button of buttons) {
   button.addEventListener('pointerdown', () => { lastInput = performance.now(); });
   button.addEventListener('pointercancel', () => { lastInput = 0; });
   button.addEventListener('click', event => {
+    if (!active && frame?.editable && !$('lobby').hidden) {
+      plannedMode = button.dataset.mode;
+      for (const option of buttons)
+        option.setAttribute('aria-pressed',String(option===button));
+      label('current', names[plannedMode]+' 예약');
+      return;
+    }
     if (!active || ws.readyState !== WebSocket.OPEN) return;
     const start = event.detail && lastInput ? lastInput : performance.now();
     lastInput = 0;
-    seq++;
-    pending.set(seq, start);
-    sent++;
-    label('latency', '전략 전송 중');
-    report();
-    ws.send(JSON.stringify({type:'choose', mode:button.dataset.mode, seq}));
+    requestMode(button.dataset.mode,start);
   });
 }
 
-const credits = $('credits');
-credits.innerHTML = `
+if (!wall) {
+  const credits = $('credits');
+  credits.innerHTML = `
   <h2 lang="en">CREDIT</h2>
   <h3>기획</h3>
   <p>김효장 이수성 진승현</p>
@@ -498,10 +541,24 @@ credits.innerHTML = `
   <small>BiteMe Games · Lotus Pond (CC0)<br>Rafael Krux · Epic Boss Battle (CC0)</small>
   <form method="dialog"><button>닫기</button></form>`;
 $('openCredits').addEventListener('click', () => {
-  // Keep the host's QR code and start button available beside the roster.
-  if (wall) credits.show();
-  else credits.showModal();
+  credits.showModal();
 });
+
+$('planDone').onclick = () => {
+  $('plan').click();
+  $('plan').focus();
+};
+$('plan').onclick = () => {
+  const open = $('strategyPanel').hidden;
+  $('strategyPanel').hidden = !open;
+  $('plan').setAttribute('aria-expanded', String(open));
+  if (open) {
+    $('planHint').after($('strategyPanel'));
+    if (!active) for (const button of buttons) button.disabled = !frame?.editable;
+    $('strategyPanel').scrollIntoView({block:'nearest'});
+  }
+};
+}
 
 function setupBotForm(catalogue) {
   const groups = $('botGroups');
@@ -576,6 +633,12 @@ if (wall) {
     if(active&&ws.readyState===1)ws.send(JSON.stringify({type:'ultimate'}));
   };
   $('augment').addEventListener('click', () => $('picker').showModal());
+  $('previewArena').onclick=()=>{
+    if (!awaitingEntrance) return $('arenaPreview').showModal();
+    awaitingEntrance=false;
+    try { sessionStorage.setItem('hyunja.watched',location.pathname); } catch {}
+    update(frame);
+  };
   $('later').addEventListener('click', () => $('picker').close());
   for (const input of [$('nickname'), $('victoryLine')]) {
     input.addEventListener('input', event => {
@@ -653,7 +716,8 @@ if (!wall) {
     }
     if (!nearest) return closeInspection();
     inspected = nearest.id;
-    label('inspectName',nearest.nickname+' #'+inspected+' · 증강');
+    $('inspectName').dataset.sect=nearest.augment||'';
+    label('inspectName',nearest.nickname+' · 증강');
     $('inspectCards').replaceChildren();
     label('inspectEffect','증강 불러오는 중…');
     $('inspection').hidden = false;
@@ -1584,13 +1648,14 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
     if (x < -r || x > w+r || y < top-r || y > h-46+r) continue;
     const primary = p.id === focusId;
     const color = primary ? focusColor : '#f1f7ff';
-    const font = primary ? 'bold 15px sans-serif' : 'bold 12px sans-serif';
+    const font = primary ? 'bold 15px HyeanGungseo, Gungsuh, 궁서, serif' : 'bold 12px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.font = font;
+    const seal = clanIcons[p.augment];
     const number = '#' + p.id;
     let text = p.nickname || number;
     let cy = Math.max(top+10, y-r-effectGap(p)-(primary ? 32 : 22));
     const bounds = () => {
-      const half = Math.min(w/2-4, ctx.measureText(text).width/2+5);
+      const half = Math.min(w/2-4, ctx.measureText(text).width/2+(seal ? 14 : 5));
       const cx = Math.max(half+3, Math.min(w-half-3, x));
       return {half,cx};
     };
@@ -1623,14 +1688,96 @@ function phoneLabels(players, positions, focusId, r, w, h, top, focusColor) {
       }
     }
     occupied.push({cx,cy,half,height:10});
-    labels.push({text,font,color,half,cx,cy,primary,x,y});
+    labels.push({text,font,color,half,cx,cy,primary,x,y,seal});
   }
   return labels;
+}
+
+function drawSeal(seal,x,y) {
+  if (!seal?.naturalWidth) return;
+  ctx.save();
+  ctx.fillStyle='#ffefcb';
+  ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2); ctx.fill();
+  ctx.drawImage(seal,x-6,y-6,12,12);
+  ctx.restore();
 }
 
 function battleText(text,x,y) {
   ctx.strokeText(text,x,y);
   ctx.fillText(text,x,y);
+}
+
+const clanIcons = {
+  hwasan:loadImage('UI_S03_Emblem_Hwasan_2x.png'),
+  shaolin:loadImage('UI_S03_Emblem_Shaolin_2x.png'),
+  tang:loadImage('UI_S03_Emblem_Tang_2x.png')
+};
+
+// Charge from twelve o'clock. The server owns both endpoints of the warning.
+function chargeIcon(hazard, x, y, sect, now) {
+  const tick = frame.tick + Math.min(2, (now-tickArrived)/rules.tickMs);
+  const amount = Math.max(0, Math.min(1, (tick-hazard.start)/Math.max(1,hazard.due-hazard.start)));
+  const icon = clanIcons[sect];
+  const environmental = hazard.kind==='rock' || hazard.kind==='arrow';
+  function hazardMark(cx,cy,size) {
+    if (hazard.kind==='arrow') {
+      // The 144×16 projectile has a pale one-pixel shaft. Keep it readable at badge size.
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.rotate(-Math.PI/4);
+      ctx.scale(1,3);
+      ctx.imageSmoothingEnabled=true;
+      if (skills.arrow.image.naturalWidth) ctx.drawImage(skills.arrow.image,-size/2,-size/18,size,size/9);
+      ctx.restore();
+    } else skillFrame(skills.fallingRock,28,cx,cy,size*1.8,.5,.6,0,ctx.globalAlpha);
+  }
+  const angle = -Math.PI/2;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.beginPath();
+  ctx.arc(0,0,19,0,2*Math.PI);
+  ctx.fillStyle='#24180f';
+  ctx.fill();
+  ctx.strokeStyle='#f7d794';
+  ctx.lineWidth=1;
+  ctx.stroke();
+  function stamp() {
+    if (icon?.naturalWidth) {
+      ctx.drawImage(icon,-13,-13,26,26);
+    } else if (environmental) {
+      hazardMark(0,0,29);
+    } else {
+      ctx.fillStyle='#442312';
+      ctx.font='bold 20px HyeanGungseo, Gungsuh, 궁서, serif';
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      ctx.fillText(hazard.kind==='stun'?'★':'◆',0,1);
+    }
+  }
+  ctx.fillStyle='#5c5140';
+  ctx.beginPath(); ctx.arc(0,0,16,0,2*Math.PI); ctx.fill();
+  ctx.save();
+  ctx.globalAlpha=.32;
+  stamp();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(0,0);
+  ctx.arc(0,0,17,angle,angle+amount*2*Math.PI);
+  ctx.clip();
+  ctx.fillStyle=!icon && hazard.kind==='arrow'?'#173f48':'#ffedbf'; ctx.fillRect(-17,-17,34,34);
+  stamp();
+  ctx.restore();
+  ctx.strokeStyle=hazard.kind==='rock'?'#ff604b':'#ffce50';
+  ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(0,0,18,angle,angle+amount*2*Math.PI); ctx.stroke();
+  if (icon && environmental) {
+    ctx.fillStyle=hazard.kind==='arrow'?'#173f48':'#ffe9af';
+    ctx.strokeStyle='#efbc70';
+    ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(15,13,10,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    hazardMark(15,13,17);
+  }
+  ctx.restore();
 }
 
 const hazardName = {rock:'바위',arrow:'화살'};
@@ -1645,7 +1792,7 @@ function drawRock(h,tick,ox,oy,scale) {
 function drawHazards(ox,oy,scale,focus) {
   // Extrapolate at most one broadcast interval. Hits and despawns come from the server.
   const tick = frame.tick + Math.min(2,(performance.now()-tickArrived)/rules.tickMs);
-  let warning;
+  const warnings = new Map();
   for (const h of rockTails.values()) drawRock(h,tick,ox,oy,scale);
   for (const h of frame.hazards) {
     const progress = Math.min(1,(tick-h.start)/(h.due-h.start));
@@ -1680,9 +1827,9 @@ function drawHazards(ox,oy,scale,focus) {
       }
       ctx.restore();
     }
-    if (danger && tick<h.due && (!warning || warning.due>h.due)) warning=h;
+    if ((wall || danger) && tick<h.due && (warnings.get(h.kind)?.due ?? Infinity)>h.due) warnings.set(h.kind,h);
   }
-  return warning;
+  return [...warnings.values()];
 }
 
 // Keep every living fighter in view. Fit the same camera to the floor,
@@ -1759,8 +1906,8 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
   if (primary) {
     const {x,y} = positions.get(primary.id);
     const name = hideDetails ? '' : primary.nickname || '#'+primary.id;
-    ctx.font = 'bold 14px sans-serif';
-    const half = Math.min(w/2-4,ctx.measureText(name).width/2+6);
+    ctx.font = 'bold 14px HyeanGungseo, Gungsuh, 궁서, serif';
+    const half = Math.min(w/2-4,ctx.measureText(name).width/2+6+(name && primary.augment ? 8 : 0));
     markers.set(primary.id,{x,y,name,half,color:focusColor});
     // Reserve space for the arrow even when all labels are hidden.
     taken.push(hideDetails ? {x,y:y-5,half:17,radius:22} :
@@ -1899,14 +2046,16 @@ function drawMarker(p, mark, color, r, now) {
   if (wall) {
     const lift = mark.extra;
     const width = mark.box.half*2-4;
-    const title = p.nickname && width>=60 ? p.nickname+' #'+p.id : '#'+p.id;
+    const title = p.nickname && width>=60 ? p.nickname : '#'+p.id;
     ctx.fillStyle='#081324ed';
     ctx.beginPath();
     ctx.roundRect(x-width/2,y-39-lift,width,22,4);
     ctx.fill();
-    ctx.font='bold 13px sans-serif';
+    ctx.font='bold 13px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.fillStyle='#f1f7ff';
-    ctx.fillText(title,x,y-30-lift,width-6);
+    const seal = width>=60 && p.nickname && clanIcons[p.augment];
+    ctx.fillText(title,x-(seal?8:0),y-30-lift,width-(seal?22:6));
+    if (seal) drawSeal(seal,x+width/2-10,y-30-lift);
     healthBars.marker(ctx,p,x-width/2+2,y-22-lift,width-4,3,color,rules.maxHp,now);
     return;
   }
@@ -1928,9 +2077,11 @@ function drawMarker(p, mark, color, r, now) {
     ctx.fillRect(x-bar/2-1,barY,bar+2,3);
     healthBars.marker(ctx,p,x-bar/2,barY+1,bar,2,color,rules.maxHp,now);
   }
-  ctx.font=primary ? 'bold 14px sans-serif' : 'bold 10px sans-serif';
+  ctx.font=primary ? 'bold 14px HyeanGungseo, Gungsuh, 궁서, serif' : 'bold 10px HyeanGungseo, Gungsuh, 궁서, serif';
   ctx.fillStyle=mark.color || '#f1f7ff';
-  ctx.fillText(name || '#'+p.id,x,labelY,radius*2-2);
+  const seal = primary && clanIcons[p.augment];
+  ctx.fillText(name || '#'+p.id,x-(seal?8:0),labelY,radius*2-(seal?18:2));
+  if (seal) drawSeal(seal,x+radius-9,labelY);
 }
 
 function focusArrow(x,y,color) {
@@ -1982,6 +2133,8 @@ function draw() {
   const now = performance.now();
   if (shake && now - shake.start >= shakeMs) shake = null;
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  // Hidden and transitioning panels can briefly report a zero-sized canvas.
+  if (!w || h<=100) return;
   const focusId = frame.watching || frame.replayTarget || me;
   const animatingBars=healthBars.advance(now);
   if (!wall) drawHealth(focusId,now);
@@ -2120,7 +2273,7 @@ function draw() {
     ctx.restore();
   }
   const self = focus && frame.players.find(p => p.id === focusId);
-  const warning = drawHazards(ox,oy,scale,self);
+  const threats = drawHazards(ox,oy,scale,self);
   const reach = self?.reach||augments.get(self?.augment)?.reach;
   if (self?.hp && reach && self.aim < 0) {
     ctx.beginPath();
@@ -2212,8 +2365,10 @@ function draw() {
       const row = cut ? attackRows[p.augment] + (p.hair ?? 0) : styles?.[p.hair] ?? styles?.[0] ?? 0;
       const index = cut ? Math.floor(4*(now-cut.start)/(cut.repeat ? 150 : cut.duration))%4 : impact?.pose ?? p.walkFrame ?? 0;
       ctx.imageSmoothingEnabled = false;
-      const size = Math.round(r * 2);
-      const left = Math.round(x-r), top = Math.round(y-r);
+      // Keep packed bodies on their layout grid and align mobile art to device pixels.
+      const ratio = wall || markers ? 1 : canvas.width / w;
+      const size = Math.round(r*2*ratio)/ratio;
+      const left = Math.round((x-r)*ratio)/ratio, top = Math.round((y-r)*ratio)/ratio;
       lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,impact?.flash,flip);
       const cell=(p.hair ?? 0)*6+(impact?.pose ?? p.walkFrame ?? 0);
       if(gathering.has(p.id))
@@ -2269,7 +2424,7 @@ function draw() {
     if (p.hp) studio?.mark(ctx,p,x,y,r);
     const head = y-r-effectGap(p);
     if (studio?.duel) {
-      studio.identify(ctx,p,x,head);
+      studio.identify(ctx,p,x,head,clanIcons[p.augment]);
       continue;
     }
     if (hideDetails) {
@@ -2281,7 +2436,7 @@ function draw() {
       if (mark.name) focusArrow(x,head,focusColor);
       continue;
     }
-    const tag = '#' + p.id;
+    const tag = p.nickname || '#' + p.id;
     const bw = crowded ? 19 : wall ? 50 : r * 2 + 8;
     if (p.hp) {
       ctx.fillStyle = '#070f20'; ctx.fillRect(x-bw/2-1,head-12,bw+2,6);
@@ -2293,16 +2448,18 @@ function draw() {
     }
     if (crowded && wall) {
       ctx.fillStyle = '#f1f7ff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.font = 'bold 9px HyeanGungseo, Gungsuh, 궁서, serif';
       battleText(tag, x, head-18);
     } else if (!crowded) {
-      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px sans-serif';
+      ctx.font = 'bold ' + (wall ? 14 : 12) + 'px HyeanGungseo, Gungsuh, 궁서, serif';
       ctx.fillStyle = '#f1f7ff';
       if (wall) {
-        const title = p.nickname ? p.nickname + ' ' + tag : tag;
+        const title = tag;
         const half = ctx.measureText(title).width/2 + 3;
+        const tagX = Math.max(half,Math.min(w-half-16,x-8));
         const labelY = Math.max(top+8,head-38);
-        battleText(title, Math.max(half, Math.min(w-half,x)), labelY);
+        battleText(title,tagX,labelY);
+        drawSeal(clanIcons[p.augment],tagX+half+6,labelY);
         ctx.fillStyle = color;
         battleText(String(p.hp), x, labelY+16);
       }
@@ -2314,15 +2471,16 @@ function draw() {
       battleText(caption,Math.max(margin,Math.min(w-margin,x)),feet+16);
       const selected = augments.get(p.augment);
       if (p.hp && selected) {
-        ctx.fillStyle = '#ffd380';
-        battleText(selected.name, x, feet+34);
+        ctx.fillStyle = {hwasan:'#ff917f',shaolin:'#ffd380',tang:'#72e6be'}[p.augment] || '#ffd380';
+        battleText(selected.name,x-7,feet+34);
+        drawSeal(clanIcons[p.augment],x+ctx.measureText(selected.name).width/2+3,feet+34);
       }
     }
   }
   drawScent(players,markers || positions,r,true);
   drawPlumBlinks(tick,ox,oy,scale,crowded,true,markers);
   feedback.world(now,positions,markers,ox,oy,scale,r,self,dense);
-  for (const {text,font,color,half,cx,cy,primary,x,y} of labels.reverse()) {
+  for (const {text,font,color,half,cx,cy,primary,x,y,seal} of labels.reverse()) {
     if (!crowded && Math.abs(cx-x) > r) {
       const a = Math.atan2(cy-y,cx-x);
       ctx.beginPath();
@@ -2338,7 +2496,8 @@ function draw() {
     ctx.fill();
     ctx.fillStyle = color;
     ctx.font = font;
-    ctx.fillText(text,cx,cy,half*2-8);
+    ctx.fillText(text,cx-(seal?8:0),cy,half*2-(seal?24:8));
+    drawSeal(seal,cx+half-11,cy);
     if (primary) {
       ctx.beginPath();
       ctx.moveTo(x-6,cy+11);
@@ -2348,30 +2507,35 @@ function draw() {
     }
   }
   ctx.restore();
-  if (wall && !hideDetails && frame.hazards.length) {
-    const first = frame.hazards.find(h=>frame.tick<h.due);
-    if (first) {
-      const count = frame.hazards.filter(h=>h.batch===first.batch).length;
-      const rocks = first.kind==='rock';
-      ctx.fillStyle = rocks ? '#ff9197' : '#ffda60';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 15px sans-serif';
-      const secs = ((first.due-frame.tick)*rules.tickMs/1000).toFixed(1);
-      ctx.fillText((rocks ? '바위 낙하 ' + count + '곳' : '화살 발사 ' + count + '발') + '  ·  ' + secs + '초',w/2,top+18);
-    }
+  // Show windups, never the recovery portion of an already resolved effect.
+  const swing = frame.swings.find(s=>s.tick>frame.tick && (wall || s.from===focusId));
+  const charges=[];
+  if (swing) {
+    const source = wall ? frame.players.find(p=>p.id===swing.from) : self;
+    charges.push([{kind:'sword',start:swing.tick-rules.windup,due:swing.tick},source?.augment]);
   }
-  if (!warning&&!(self?.stunUntil>frame.tick))feedback.status(frame,self,now,w,positions,markers,r);
-  if (warning || self?.stunUntil>frame.tick) {
-    const stun = self.stunUntil>frame.tick;
-    const title = stun ? '기절' : warning.kind==='rock' ? '바위 낙하' : hazardName[warning.kind]+' 발사';
-    const seconds = ((stun ? self.stunUntil : warning.due)-frame.tick)*rules.tickMs/1000;
-    ctx.fillStyle = !stun && warning.kind==='rock' ? '#b42238' : '#ffda60';
-    ctx.beginPath(); ctx.roundRect(w/2-74,31,148,24,8); ctx.fill();
-    ctx.fillStyle = !stun && warning.kind==='rock' ? 'white' : '#251d0d';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(title + '  ' + seconds.toFixed(1) + '초',w/2,43);
+  const aiming = wall ? frame.players.find(p=>p.hp && p.aim>=0) : self;
+  if (aiming?.hp && aiming.aim>=0) {
+    const pose = attacks.get(aiming.id);
+    const start = pose?.kind==='aim' ? frame.tick - (tickArrived-pose.start)/rules.tickMs : frame.tick;
+    charges.push([{start,due:start+200/rules.tickMs},aiming.augment]);
   }
+  for (const cue of frame.cues || []) {
+    if (!wall && cue.owner!==focusId) continue;
+    const windup = cue.kind==='HU1' ? 8 : cue.kind==='TU3' ? 12 : 0;
+    if (!windup || frame.tick>=cue.start+windup || charges.some(([h])=>h.kind===cue.kind)) continue;
+    charges.push([{kind:cue.kind,start:cue.start,due:cue.start+windup},cue.kind==='HU1'?'hwasan':'tang']);
+  }
+  for (const threat of threats) charges.push([threat,self?.augment]);
+  if (self?.stunUntil>frame.tick) {
+    const due = self.stunUntil;
+    charges.push([{kind:'stun',start:due-1000/rules.tickMs,due},null]);
+  }
+  if (charges.length && frame.phase==='battle') {
+    const stride=Math.min(48,(w-12)/charges.length);
+    const y=wall || inDuel || frame.spectating ? top+22 : 26;
+    charges.forEach(([h,sect],i)=>chargeIcon(h,w/2+stride*(i-(charges.length-1)/2),y,sect,now));
+  } else feedback.status(frame,self,now,w,positions,markers,r);
   const moving = frame.players.some(p => world.get(p.id).x !== p.x || world.get(p.id).y !== p.y);
   const effects = (rockTails.size || fanTails.size || inkSlashes.size || plumBlinks.size || frame.hazards.length || frame.cues?.length || frame.walls?.length) &&
     now-tickArrived < (frame.phase==='finished' ? 2000 : 150);
@@ -2396,11 +2560,13 @@ function reportViewport() {
 }
 
 function sizeMap() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  // Let a 3x phone render at native resolution without allocating a huge wall canvas.
+  const limit = Math.sqrt(4096000 / Math.max(1,canvas.clientWidth * canvas.clientHeight));
+  const dpr = Math.min(limit, window.devicePixelRatio || 1);
   wallOffsets.clear();
-  canvas.width = canvas.clientWidth * dpr;
-  canvas.height = canvas.clientHeight * dpr;
-  ctx.setTransform(dpr,0,0,dpr,0,0);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  ctx.setTransform(canvas.width/(canvas.clientWidth||1),0,0,canvas.height/(canvas.clientHeight||1),0,0);
 }
 new ResizeObserver(() => {
   sizeMap();
@@ -2415,6 +2581,7 @@ new ResizeObserver(() => {
 function showOutcome(result) {
   $('outcome').hidden = !result;
   if (!result) return;
+  $('outcome').classList.toggle('draw', !result.winner);
   const {topKills, topDamage} = result;
   $('leaders').hidden = !topKills && !topDamage;
   $('topKills').hidden = !topKills;
@@ -2427,14 +2594,10 @@ function showOutcome(result) {
     label('dealer', topDamage.nickname);
     label('damage', topDamage.value.toLocaleString('ko-KR'));
   }
-  label('winner', result.winner ? result.nickname + ' #' + result.winner + ' 우승' : '무승부');
+  label('winner', result.winner ? result.nickname + ' 우승' : '무승부');
   $('quote').hidden = !result.victoryLine;
   label('quote', result.victoryLine ? '“' + result.victoryLine + '”' : '');
-  const hp = result.finalists.slice(0,3).map(p => '#' + p.id + '  ' + p.hp).join('   ·   ');
-  const extra = result.finalists.length > 3 ? ' 외 ' + (result.finalists.length-3) + '명' : '';
-  label('reason', result.reason === 'survivor' ? '마지막까지 살아남은 현자입니다' :
-    (result.reason === 'draw' ? '동시 탈락 · 직전 최고 체력 동률' : '동시 탈락 · 직전 체력으로 결정') +
-    '\n탈락 직전 체력   ' + hp + extra);
+  $('reason').hidden = true;
 }
 
 let revision = 0, lastProfile = '', lobbyId, registered = false;
@@ -2483,7 +2646,9 @@ function showLoadout(state) {
   const editable = appearances[focus.augment];
   for (const button of $('sects').children)
     button.setAttribute('aria-pressed', String(button.dataset.choice === focus.augment));
-  label('appearanceTitle', focus.augment ? '문파 · ' + augments.get(focus.augment).name : '문파 선택');
+  $('appearance').dataset.sect = focus.augment;
+  document.body.dataset.sect = focus.augment;
+  label('appearanceTitle', focus.augment ? augments.get(focus.augment).name : '문파를 선택하세요');
   label('appearanceTime', state.remaining ? '마감 ' + state.remaining + '초' : '');
   label('appearanceHint', !focus.augment ? '선택하지 않으면 인원이 가장 적은 문파로 배정됩니다.' :
     focus.hair == null ? '머리를 고르지 않으면 무작위로 배정됩니다.' : '이 문파의 외형을 저장했습니다.');
@@ -2495,7 +2660,11 @@ function showLoadout(state) {
     for (const option of options.children) {
       const row = editable[option.dataset.hair];
       option.hidden = row === undefined;
-      if (!option.hidden) option.firstElementChild.style.backgroundPositionY = (row / lastAppearanceRow * 100) + '%';
+      if (!option.hidden) {
+        // Six 34px cells per row, including a one-pixel lighting gutter.
+        const portrait = option.firstElementChild;
+        portrait.style.backgroundPositionY = -row * 68 + 'px';
+      }
     }
   }
   for (const option of options.children)
@@ -2504,12 +2673,16 @@ function showLoadout(state) {
 
 function showLobby(state) {
   const counting = state.phase === 'countdown';
+  $('lobby').classList.toggle('spectating', !wall && !state.editable);
   $('lobby').classList.toggle('counting', counting);
-  $('openCredits').hidden = counting;
+  if (!wall) $('openCredits').hidden = counting || !state.editable;
   label('joined', '참가 확정 ' + state.count + '명' + (state.bots ? ' · 봇 ' + state.bots + '명 포함' : ''));
-  label('editing', '입력 중 ' + state.entering + '명');
-  label('countdown', counting ? '선택 마감까지 ' + state.remaining + '초' :
-    wall ? (state.standby ? '경기 개설 대기 중' : '참가자 명단') : !state.editable ? '관전 대기 중' : state.registered ? '참가가 확정됐습니다' : '현자의 이름을 지어 주세요');
+  label('editing', !wall && !state.editable ? '진행시간 0:00' : '입력 중 ' + state.entering + '명');
+  if (!wall && !state.editable) label('joined', '생존 ' + state.count + '명');
+  const deadline = counting ? '문파 선택 마감 '+state.remaining+'초' : '';
+  const waitingTitle = state.standby ? '경기 개설 대기 중' : '참가자 명단';
+  const playerTitle = state.registered ? '참가가 확정됐습니다' : '';
+  label('countdown',!wall && !state.editable ? '관전 대기' : deadline || (wall ? waitingTitle : playerTitle));
   if (wall) {
     label('lobbyHint', counting ? '신규 참가는 마감됐습니다. 문파와 외형을 확인하세요.' :
       state.notice || (state.bots ? '게임 시작 전까지 새 참가자가 봇 자리를 대신합니다.' :
@@ -2520,9 +2693,7 @@ function showLobby(state) {
       list.dataset.roster = key;
       list.replaceChildren(...state.roster.map(p => {
         const item = document.createElement('li');
-        const number = document.createElement('b');
-        number.textContent = '#' + p.id;
-        item.append(number, p.nickname);
+        item.append(p.nickname);
         if (!p.online) {
           const offline = document.createElement('small');
           offline.textContent = '자동';
@@ -2534,18 +2705,30 @@ function showLobby(state) {
   } else {
     showLoadout(state);
     $('profile').hidden = !state.editable;
-    const strategy = state.registered && state.required === rules.capacity;
-    document.querySelector('.controls').hidden = !strategy;
-    enable(strategy, false);
-    if (strategy) setMode(state.loadout);
+    const canSave = state.registered && state.required === rules.capacity;
+    $('plan').hidden = $('planHint').hidden = !state.editable;
+    if (!state.editable) {
+      $('plan').setAttribute('aria-expanded','false');
+      plannedMode = null;
+    }
+    $('strategyPanel').hidden = $('plan').getAttribute('aria-expanded') !== 'true';
+    enable(canSave, false);
+    if (canSave) {
+      setMode(state.loadout);
+      if (plannedMode) applyPlan(state.loadout);
+    } else {
+      // In a small match the server accepts modes only after battle starts.
+      for (const button of buttons) {
+        button.disabled = !state.editable || $('strategyPanel').hidden;
+        button.setAttribute('aria-pressed',String(button.dataset.mode === plannedMode));
+      }
+      label('current',plannedMode ? names[plannedMode]+' 예약' : '시작 전략');
+    }
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
-    let hint = state.registered ? '카운트다운 종료 전까지 문파와 외형을 바꿀 수 있어요.' :
-      '닉네임을 입력하면 참가가 확정됩니다. 승리 대사는 우승할 때만 공개됩니다.';
+    let hint = state.registered ? '' : '우승하면 승리 대사가 공개됩니다.';
     if (state.notice) hint = state.notice;
-    if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' :
-      '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
-    if (!state.editable) hint = counting ? '참가가 마감됐습니다. 전투가 시작되면 자동으로 관전합니다.' :
-      '정원이 찼습니다. 전투가 시작되면 자동으로 관전합니다.';
+    if (counting) hint = state.registered ? '0초에 문파와 외형이 확정됩니다.' : '0초까지 닉네임이 없으면 관전으로 전환됩니다.';
+    if (!state.editable) hint = counting ? '문파 선택 마감까지 '+state.remaining+'초 · 전투가 시작되면 자동 관전합니다.' : '정원이 찼습니다. 전투가 시작되면 자동 관전합니다.';
     label('lobbyHint', hint);
   }
 }
@@ -2573,7 +2756,8 @@ function showWall(state) {
   label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + (state.spectators ?? 0) + '명');
   $('link').hidden = !!state.standby;
   const action = state.acceptingNext ? '다음 경기 참가' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
-  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? 'QR로 ' : '이 PC에서 ') + action);
+  $('invite').classList.toggle('scan', !state.standby && $('link').href.startsWith('https:'));
+  label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? '휴대폰으로 QR을 스캔하세요' : '이 PC에서 ' + action));
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
   label('phase', '경기 종료');
@@ -2622,11 +2806,12 @@ function showRecord(state) {
     return p ? (p.nickname || nicknames[p.id] || '#'+p.id)+' '+p.value : '–';
   };
   $('details').hidden = !record && !board && !state.spectating;
-  label('summaryRanks',state.result ? '순위와 내 기록' : state.alive===2 ? '순위와 기록' :
+  $('details').classList.toggle('victory', !!record && !!me && state.result?.winner===me);
+  label('summaryRanks',state.result ? (record ? (state.result.winner === me ? '나의 우승 기록' : '순위와 내 기록') : '경기 순위') : record ? '나의 전투 기록 · '+record.rank+'위' : state.alive===2 ? '순위와 기록' :
     '킬  '+first('kills')+'　·　딜  '+first('damage'));
   $('stats').hidden = !record;
   if (record) {
-    label('personal', '내 현자 #' + me + ' · 전투 기록 · ' + state.kills + '킬');
+    label('personal', '나의 전투 기록 · ' + state.kills + '킬');
     label('rank', (record.tied ? '공동 ' : '') + record.rank + '위');
     label('duration', record.seconds + '초');
     label('dealt', record.dealt);
@@ -2641,19 +2826,19 @@ function showRecord(state) {
   $('cheer').disabled=wait>0;
   label('cheer',wait>0?'응원 '+wait+'초':'♥ 응원');
   const list = $('target');
-  const ids = state.targets.join(',');
+  const ids = JSON.stringify([state.targets,state.targetNames]);
   if (list.dataset.ids !== ids) {
     list.dataset.ids = ids;
     const placeholder = new Option('생존자 선택', '0');
     placeholder.disabled = true;
     list.replaceChildren(placeholder, ...state.targets.map((id,i) =>
-      new Option(state.targetNames[i] + '  #' + id, String(id))));
+      new Option(state.targetNames[i], String(id))));
   }
   list.disabled = !state.targets.length;
   if (list.value !== String(state.watching)) list.value = String(state.watching);
-  label('watchHint', state.spectating ?
-    (state.alive===2 ? '결투 관전' : state.manual ? '개인 관전' : '자동 중계')+'  ·  현자를 눌러 증강 확인  ·  응원 대상 ↓' : state.watching ? '현자를 눌러 증강 확인 · 아래에서 관전 대상 변경' :
-    '전투 시작 시 자동 관전 · 미리 선택할 수도 있습니다');
+  const view = state.alive===2 ? '최후의 결투' : state.manual ? '직접 관전' : '자동 중계';
+  label('watchHelp', state.spectating ? view+' · 캐릭터를 눌러 증강 확인' :
+    state.watching ? '캐릭터를 눌러 증강 확인' : '전투 시작 시 자동 관전');
 }
 
 const zonePanel = document.createElement('section');
@@ -2725,18 +2910,18 @@ function updateStudio(state, previous) {
       studio=null;
       $('elimination').hidden=true;
       $('details').open=false;
-      label('sectTotals','');
+      $('sectTotals').hidden = true;
       label('onAir','');
     }
     return;
   }
   studio ??= globalThis.createBroadcast(canvas,true);
   state.nicknames=nicknames;
-  if (state.board) standings=state.board;
   if (state.spectating) state.broadcast={...state.broadcast,...standings,...stories};
   studio.update(state,previous,rules);
   const counts=state.broadcast.counts;
-  if (counts) label('sectTotals','화산 '+counts.hwasan+'   소림 '+counts.shaolin+'   당가 '+counts.tang);
+  $('sectTotals').hidden = !counts;
+  if (counts) for (const sect of ['hwasan','shaolin','tang']) label(sect+'Count',String(counts[sect] ?? 0));
   if ((state.result && !previous?.result) || (state.alive===2 && previous?.alive!==2)) $('details').open=false;
   if (state.result) $('elimination').hidden=true;
   else if (previous?.manual && !state.manual && !state.targets.includes(previous.watching)) {
@@ -2752,8 +2937,12 @@ function update(state) {
     if (reactionTimer || bubbles.childElementCount || (!wall && !$('reactions').hidden)) clearReactions();
   } else if (!wall) $('reactions').hidden = false;
   const previous = frame;
-  if (!wall && state.result && previous?.spectating && previous.alive===2 &&
-      state.players.some(p=>p.id===previous.watching)) state.replayTarget=previous.watching;
+  if (!wall && state.result) {
+    // A finished tick may be rebroadcast. Preserve the camera while its fighter is present.
+    const lastDuel = previous?.spectating && previous.alive===2 ? previous.watching :
+      previous?.result && previous.tick===state.tick ? previous.replayTarget : 0;
+    if (lastDuel && state.players.some(p=>p.id===lastDuel)) state.replayTarget=lastDuel;
+  }
   if (!previous || previous.phase!=='battle' || state.phase!=='battle' || previous.tick>state.tick)
     wallOffsets.clear();
   // A new spectator target is a camera cut, not a movement.
@@ -2801,8 +2990,17 @@ function update(state) {
   const inspectable = !wall && state.phase === 'battle' && !!state.watching && !state.result;
   canvas.classList.toggle('inspectable',inspectable);
   if (inspected && (!inspectable || !state.targets.includes(inspected))) closeInspection();
+  document.querySelector('main').dataset.phase = state.phase;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
-  if (credits.open && state.phase !== 'waiting') credits.close();
+  if (!wall && !lobby && $('lobby').contains($('strategyPanel'))) {
+    document.querySelector('.records').before($('strategyPanel'));
+    $('plan').setAttribute('aria-expanded','false');
+  }
+  if (!wall && lobby) {
+    document.querySelector('.phone').classList.remove('waiting-watch');
+    $('watchOnly').hidden = true;
+  }
+  if (!wall && $('credits').open && state.phase !== 'waiting') $('credits').close();
   const zoning = state.phase === 'zone';
   zonePanel.hidden = !zoning;
   $('lobby').hidden = !lobby;
@@ -2813,12 +3011,51 @@ function update(state) {
     document.querySelector('.log').hidden = lobby || zoning;
   } else {
     me = state.selfId;
-    updateStudio(state,previous);
+    // Only the first visit during an ongoing match needs an entrance screen.
+    // A participant who died, a returning watcher and a countdown guest keep their camera.
+    if (me || state.record || state.result || state.phase!=='battle') awaitingEntrance=false;
+    else if (!previous && !state.manual && !studio) {
+      awaitingEntrance=true;
+      try { awaitingEntrance=sessionStorage.getItem('hyunja.watched')!==location.pathname; } catch {}
+    }
+    const waiting = awaitingEntrance || (lobby ? !state.editable : !me && !state.watching && !state.result && state.phase!=='battle');
+    $('previewArena').hidden = !waiting;
+    if (!waiting && $('arenaPreview').open) $('arenaPreview').close();
+    if (waiting) $('previewArena').setAttribute('aria-haspopup',awaitingEntrance?'false':'dialog');
+    if (state.board) standings=state.board;
+    if (!awaitingEntrance) updateStudio(state,previous);
+    document.querySelector('.phone').classList.toggle('result-visible', !!state.result);
     document.querySelector('.arena').hidden = lobby || zoning;
     document.querySelector('.vitals').hidden = lobby || zoning;
   }
+  if (wall && state.phase === 'selection' && previous?.phase !== 'selection') {
+    const banner = document.createElement('h2');
+    banner.className = 'draftBanner';
+    banner.textContent = '문파 선택';
+    document.querySelector('.wall .arena').append(banner);
+    setTimeout(()=>banner.remove(), 2200);
+  }
   if (wall && previous?.phase === 'finished' && state.phase !== 'finished') sound?.reset();
   sound?.update(state);
+  if (!wall && !lobby && !$('previewArena').hidden) {
+    const seconds = Math.floor((state.tick || 0) * rules.tickMs / 1000);
+    document.querySelector('.phone').classList.add('waiting-watch');
+    $('watchOnly').hidden = true;
+    zonePanel.hidden = true;
+    $('lobby').hidden = false;
+    $('lobby').classList.add('spectating');
+    $('lobby').classList.remove('counting');
+    $('profile').hidden = $('appearance').hidden = true;
+    $('plan').hidden = $('planHint').hidden = $('openCredits').hidden = true;
+    document.querySelector('.arena').hidden = document.querySelector('.vitals').hidden = true;
+    document.querySelector('.records').hidden = document.querySelector('.controls').hidden = true;
+    label('stage','관전 대기실');
+    label('joined','생존 ' + (state.alive ?? state.count) + '명');
+    label('editing','진행시간 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0'));
+    label('countdown','관전 대기');
+    label('lobbyHint',awaitingEntrance?'경기가 진행 중입니다.':'전투가 시작되면 자동으로 관전합니다.');
+    return;
+  }
   if (zoning) {
     if (wall) label('count','참가 '+state.count+'명');
     else {
@@ -2840,24 +3077,38 @@ function update(state) {
   if (state.ranking) ranking = state.ranking;
   const id = state.watching || me;
   const focus = wall ? null : state.players.find(p => p.id === id);
-  const count = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
+  const schoolCount = wall ? state.players.filter(p => p.hp && p.augment).length : 0;
   const selecting = state.phase === 'selection';
+  if (!wall) {
+    document.querySelector('.phone').classList.remove('waiting-watch');
+    $('watchOnly').hidden = !state.watching || !!state.result;
+  }
   label('tick', selecting ? (wall ? '선택 완료 '+state.picked+'/'+state.selecting+'명' :
     me ? '카드 '+state.round+'/'+rules.selectionRounds : '카드 선택') + ' · ' + state.remaining + '초' : '진행 ' + Math.floor(state.tick * rules.tickMs / 1000) + '초' +
-    (count ? ' · 문파 ' + count + '명' : ''));
+    (schoolCount ? ' · 문파 ' + schoolCount + '명' : ''));
   label('count', '생존 ' + state.alive + ' / ' + state.count + '명');
-  label('notice', !wall && selecting && !me && !state.watching ? '전투가 시작되면 자동으로 관전합니다' : '');
+  label('notice', '');
   const lines = state.hits.filter(h => wall || h.from === id || h.to === id).slice(wall ? -3 : -2);
   label('hit', lines.reverse().map(h => '#' + h.id + '　' + (hazardName[h.kind] || h.from) + ' → ' + h.to +
     '　−' + h.damage + '　체력 ' + h.hp).join('\n') || (wall ? '최근 타격이 없습니다' : ''));
   showOutcome(state.result);
   if (!wall) {
-    const observing = !me || !!state.record;
-    label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname + ' #' + id :
+    const sect = focus?.augment || '';
+    if (document.body.dataset.sect !== sect) document.body.dataset.sect = sect;
+    const observing = !me || !!state.record || !!state.result;
+    if (!state.result) $('returnLobby').hidden = $('endWatch').hidden = true;
+    if (state.result) {
+      // Only a hosted room's canReturn frame provides a valid next destination.
+      $('returnLobby').hidden = false;
+      $('returnLobby').disabled = true;
+      $('returnLobby').title = '진행자가 다음 경기를 열면 참가할 수 있습니다.';
+      $('endWatch').hidden = !!me || !!state.record;
+    }
+    if ($('name').dataset.sect !== sect) $('name').dataset.sect = sect;
+    label('name', focus ? (state.watching ? '관전 중 · ' : '') + focus.nickname :
       state.result ? '경기 종료' : '관전 모드');
     const selected = augments.get(focus?.augment);
-    $('focusAugment').hidden = !observing || !selected;
-    label('focusAugment', selected?.name || '');
+    if ($('name').title !== (selected?.name || '')) $('name').title = selected?.name || '';
     label('hp', focus ? focus.hp + ' / ' + rules.maxHp : '');
     // Automatic spectating immediately replaces our HP. Fade the old bar
     // just below the track so its trail never covers the new fighter's HP.
@@ -2889,6 +3140,7 @@ function update(state) {
       }
       enable(true);
       setMode(focus);
+      if (plannedMode && state.phase==='battle') applyPlan(focus);
       showAugment(focus.augment);
     }
   }
@@ -2911,17 +3163,24 @@ function showRecap({result,record,selfId,kills,lobbyId,broadcast,nicknames:roste
   clearTimeout(reconnect);
   frame = null;
   resetEffects();
-  credits.close();
+  $('credits').close();
   enable(false);
-  zonePanel.hidden = $('lobby').hidden = true;
+  $('arenaPreview').close();
+  $('previewArena').hidden = zonePanel.hidden = $('lobby').hidden = true;
+  document.querySelector('.phone').classList.remove('waiting-watch');
   document.querySelector('.phone').classList.add('recap');
+  $('watchOnly').hidden = true;
   document.querySelector('.controls').hidden = document.querySelector('.vitals').hidden = true;
   document.querySelector('.arena').hidden = document.querySelector('.records').hidden = false;
   status('경기 종료');
   me = selfId;
   showOutcome(result);
   showRecord({result,record,kills});
+  $('endWatch').hidden = !!record || !!selfId;
   $('returnLobby').hidden = false;
+  $('details').open = false;
+  $('returnLobby').disabled = false;
+  $('returnLobby').title = '';
   $('returnLobby').onclick = () => location.replace('/room/'+lobbyId);
   if (location.pathname !== '/result') {
     try { history.replaceState({result,record,selfId,kills,lobbyId,broadcast,nicknames:roster},'', '/result'); }
@@ -2997,7 +3256,7 @@ function connect() {
         $('victoryLine').value = msg.victoryLine;
         $('nickname').disabled = $('victoryLine').disabled = false;
         showLengths();
-        saved(msg.nickname ? '저장 완료 · 참가 확정' : '닉네임을 입력해 주세요', !!msg.nickname);
+        saved(msg.nickname ? '저장 완료 · 참가 확정' : '', !!msg.nickname);
       }
     } else if (msg.type === 'profileAck' && msg.revision === revision) {
       if (msg.status === 'saved') {
@@ -3005,7 +3264,7 @@ function connect() {
         const ready = msg.registered;
         if (ready && !registered) sound?.play('join');
         registered = ready;
-        saved(ready ? '저장 완료 · 참가 확정' : '저장 완료 · 닉네임을 입력해 주세요', ready);
+        saved(ready ? '저장 완료 · 참가 확정' : '', ready);
       } else {
         lastProfile = '';
         sound?.play('error');
@@ -3087,7 +3346,7 @@ function connect() {
       return;
     }
     const reason = {
-      4001:'다른 탭에서 참가 중입니다', 4002:'전장 정원이 찼습니다',
+      4001:'다른 탭에서 조작 중입니다. 이 탭의 조작권이 해제됐습니다.', 4002:'전장 정원이 찼습니다',
       4005:remoteWall ? '방이 닫혔습니다. 진행자에게 새 공용 화면 링크를 받으세요.' : '대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
       4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
     }[event.code];
@@ -3101,9 +3360,13 @@ function connect() {
       label('notice', reason);
       if (!wall) {
         saved(reason);
-        if (event.code === 4006) {
-          credits.close();
-          rememberName('');
+        if (event.code === 4006 || event.code === 4001) {
+          document.querySelector('.phone').classList.add('detached');
+          $('arenaPreview').close();
+          $('previewArena').hidden = true;
+          $('credits')?.close();
+          $('picker').close();
+          if (event.code === 4006) rememberName('');
           label('exitReason',reason);
           $('exitReason').hidden = false;
         }
@@ -3133,7 +3396,7 @@ window.addEventListener('pagehide', () => {
   ws?.close();
 });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && (wall || ($('exitReason').hidden && $('returnLobby').hidden))) {
+  if (event.persisted && (wall || ($('exitReason').hidden && ($('returnLobby').hidden || $('returnLobby').disabled)))) {
     stopped = false;
     enable(false);
     pending.clear();

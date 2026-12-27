@@ -1,5 +1,6 @@
+@font-face{font-family:HyeanGungseo;src:url('/arena/HyeanGungseo-Regular.woff2') format('woff2');font-display:swap}
 *{box-sizing:border-box}
-:root{--ink:#172338;--red:#a52d2b;--paper:#fffdf5;--serif:"Batang","바탕","Noto Serif KR","AppleMyungjo",serif;color:var(--ink);font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+:root{--ink:#172338;--red:#a52d2b;--paper:#fffdf5;--serif:HyeanGungseo,Gungsuh,"궁서","Batang","바탕","Noto Serif KR","AppleMyungjo",serif;color:var(--ink);font-family:var(--serif)}
 body{margin:0;min-height:100vh;min-height:100svh;background:#e4e6e6;isolation:isolate;position:relative;word-break:keep-all}
 body:before,body:after{content:"";z-index:-1;position:absolute;inset:0}
 body:before{background:url('/BG.webp') center/cover no-repeat;filter:saturate(1.35) contrast(1.08)}
@@ -16,7 +17,7 @@ nav button:hover{color:var(--red)}
 .brand{gap:12px;font:900 1.2rem var(--serif);letter-spacing:-.055em}
 .brand b{background:var(--red);transform:rotate(-4deg);color:var(--paper);font:700 1.55rem/1 var(--serif);padding:4px;border-radius:3px;outline:1px solid var(--paper);outline-offset:-3px}
 .share{gap:8px;padding:0 15px;border:1px solid #17233890;border-radius:4px;background:#faf9f39c}
-.grid{font:1.6rem/1 sans-serif}
+.grid{font:1.6rem/1 var(--serif)}
 main{min-height:max(660px,100vh);min-height:max(660px,100svh);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(38px,6.3vh,84px);padding:95px 16px max(42px,env(safe-area-inset-bottom));text-align:center}
 p,h1,h2,h3{margin:0}
 .kicker{font:700 1.06rem var(--serif);letter-spacing:.23em;display:flex;align-items:center;justify-content:center;gap:16px}

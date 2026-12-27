@@ -108,12 +108,12 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     ctx.fillRect(0,0,w,h);
     ctx.drawImage(map,0,0,w,h);
     if (duelIds.length && (!state.result || state.replayTarget)) {
-      ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px sans-serif';
+      ctx.font='bold '+Math.max(12,Math.round(w*.021))+'px HyeanGungseo, Gungsuh, 궁서, serif';
       duelIds.forEach((id,i)=>{
         const p=state.players.find(p=>p.id===id);
         ctx.fillStyle=paint[i];
         ctx.textAlign=i?'right':'left';
-        ctx.fillText(p.nickname+' #'+id+'   HP '+p.hp,i?w-14:14,Math.min(31,h*.08),w*.46);
+        ctx.fillText(p.nickname+'   HP '+p.hp,i?w-14:14,Math.min(31,h*.08),w*.46);
       });
     }
     film.push({canvas,tick:state.tick});
@@ -197,7 +197,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     ctx.beginPath();ctx.ellipse(x,y+r*.8,r+4,6,0,0,Math.PI*2);ctx.stroke();
     if (p.id===defender) {
       ctx.fillStyle='#ffdb88';
-      ctx.font='bold 15px sans-serif';
+      ctx.font='bold 15px HyeanGungseo, Gungsuh, 궁서, serif';
       ctx.fillText('♛',x+r+4,y-2);
     }
     if (p.id===focus) {
@@ -205,21 +205,30 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     }
     ctx.restore();
   }
-  function identify(ctx,p,x,y){
+  function identify(ctx,p,x,y,seal){
     const i=duelIds.indexOf(p.id);
     if (i<0) return;
     ctx.save();
-    ctx.font='900 14px sans-serif';
+    ctx.font='900 14px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.fillStyle=paint[i];
     ctx.lineWidth=4;
-    const tag='#'+p.id;
-    ctx.strokeText(tag,x,y-8);ctx.fillText(tag,x,y-8);
+    const tag=p.nickname || '#'+p.id;
+    const half=ctx.measureText(tag).width/2;
+    const tagX=Math.max(half+2,Math.min(map.clientWidth-half-18,x-8));
+    ctx.strokeText(tag,tagX,y-8);ctx.fillText(tag,tagX,y-8);
+    if (seal?.naturalWidth) {
+      ctx.beginPath(); ctx.arc(tagX+half+9,y-8,7,0,Math.PI*2);
+      ctx.fillStyle='#ffefcb';ctx.fill();
+      ctx.drawImage(seal,tagX+half+3,y-14,12,12);
+    }
     ctx.restore();
   }
 
   function score(p,i,kills,tick){
     const panel=panels[i];
-    text(panel.querySelector('b'),p.nickname+'  #'+p.id);
+    panel.querySelector('b').dataset.sect=p.augment;
+    text(panel.querySelector('b'),p.nickname);
+    panel.querySelector('b').title = p.nickname;
     text(panel.querySelector('strong'),String(p.hp));
     const info=[schools[p.augment],kills+'킬',p.stunUntil>tick?'기절':modes[p.mode]];
     if (p.shield) info.push('보호막 '+p.shield);
@@ -232,10 +241,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const duration=Math.max(1,state.tick || state.broadcast?.tick || 0);
     const {result,broadcast:stats={}}=state;
     const {finish,best}=stats;
-    const hp=result.finalists.map(p=>p.hp);
-    const verdict=result.reason==='survivor'?'천하제일인':result.winner?
-      '동귀어진  ·  '+(hp.length>1 ? '직전 체력 '+(hp[0]-hp[1])+' 차 ' : '')+'판정승':'동귀어진  ·  직전 체력 동률';
-    text(el('verdict'),verdict);
+    text(el('verdict'),'최종 판정');
     el('prologue').hidden=!result.victoryLine;
     wall.classList.add('final');
     const first=film.findIndex(f=>(state.tick-f.tick)*tickMs<=850);
@@ -258,7 +264,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const list=el('history').querySelector('ol');
     list.replaceChildren(...finish.victims.map(({tick,target})=>{
       ctx.fillRect(tick/duration*798-2,62,4,10);
-      return make('li',time(tick*tickMs/1000)+'　'+(byId.get(target)?.nickname ?? state.nicknames?.[target] ?? '현자')+' #'+target);
+      return make('li',time(tick*tickMs/1000)+'　'+(byId.get(target)?.nickname ?? state.nicknames?.[target] ?? '현자'));
     }));
     text(el('journey').firstElementChild,'우승자 체력 변화　·　'+finish.victims.length+'킬　·　'+time(duration*tickMs/1000));
   }
@@ -333,6 +339,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
       text(el('schoolTitle'),live?'문파별 생존':'문파별 출전');
       el('schoolCounts').replaceChildren(...Object.entries(schools).map(([key,name])=>{
         const item=make('div');item.className=key;
+        item.dataset.sect=key;
         item.append(make('small',name),make('b',data.counts?.[key] ?? alive.filter(p=>p.augment===key).length));
         return item;
       }));
@@ -341,6 +348,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
         const row=make('li');
         row.className=p.augment;
         const name=make('b',p.nickname);
+        name.dataset.sect=p.augment;
         const rank=make('span',p.id===defender?'♛':String(i+1).padStart(2,'0'));
         row.append(rank,name,make('strong',kills.get(p.id)+' 킬'));
         if(p.id===leader)row.classList.add('leading');

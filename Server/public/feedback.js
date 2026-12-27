@@ -240,7 +240,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();
   }
   function text(value,x,y,color,size){
-    ctx.font='bold '+size+'px sans-serif';
+    ctx.font='bold '+size+'px HyeanGungseo, Gungsuh, 궁서, serif';
     ctx.strokeStyle=ink;ctx.lineWidth=3;ctx.strokeText(value,x,y);
     ctx.fillStyle=color;ctx.fillText(value,x,y);
   }
@@ -365,7 +365,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
     const lines=[];
     if(message&&message.until>now)lines.push([message.text,message.color]);
     if(parts.length)lines.push([parts.slice(0,3).join(' · '),tint]);
-    ctx.font='bold 12px sans-serif';
+    ctx.font='bold 12px HyeanGungseo, Gungsuh, 궁서, serif';
     const width=lines.map(([s])=>Math.min((w-16)/lines.length,ctx.measureText(s).width+18));
     let x=(w-width.reduce((s,v)=>s+v,0)-(lines.length-1)*5)/2;
     lines.forEach(([s,color],i)=>{

@@ -38,6 +38,7 @@ try {
       const screen=await browser.newPage();
       await screen.goto(arena.screen.replace('ws:', 'http:').replace('/screen','/'));
       await page.goto(arena.url);
+      await page.tap('#previewArena');
       for (const [n,title] of stages) {
         small.players.forEach((p,i)=>p.hp=i<n?250:0);
         small.tick+=2;
@@ -65,7 +66,19 @@ try {
     assert.equal(await page.evaluate(()=>frame.alive),n);
     if(n<=16) assert.equal(await page.evaluate(()=>frame.players.length),n);
   };
-  await page.waitForFunction(()=>frame?.spectating && frame.broadcast.leaders.length===5);
+  await page.waitForSelector('#previewArena');
+  assert.equal(await page.textContent('#countdown'),'관전 대기');
+  match.tick=4940;
+  await page.waitForFunction(()=>$('editing').textContent==='진행시간 4:07');
+  for (const [width,height] of [[1280,720],[360,800]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>document.fonts.ready);
+    assert.ok(await page.evaluate(()=>$('previewArena').getBoundingClientRect().top >= $('lobby').getBoundingClientRect().bottom));
+    await page.screenshot({path:dir+'late-'+width+'.png'});
+  }
+  await page.setViewportSize({width:360,height:640});
+  await page.tap('#previewArena');
+  await page.waitForFunction(()=>frame?.spectating && frame.broadcast.leaders?.length===5);
   await next(51,'천하대전');
   await next(50,'강호의 고수');
   await next(17,'강호의 고수');
@@ -96,7 +109,8 @@ try {
   await next(2,'최후의 결투');
   await page.waitForFunction(()=>!frame.manual && inspectPoints.length===2);
   const sides=await page.locator('#duel>div b').allTextContents();
-  assert.match(sides[0],/#300/);
+  assert.equal(sides[0],a.nickname);
+  assert.equal(sides[1],b.nickname);
   await page.waitForTimeout(450);
   await capture('portrait');
   for(const [width,height] of [[640,360],[320,568],[390,844]]) {
@@ -104,6 +118,7 @@ try {
     await page.waitForTimeout(200);
     assert.equal(await page.evaluate(()=>inspectPoints.length),2);
     await capture('duel-'+width);
+    assert.ok(await page.evaluate(()=>$('target').getBoundingClientRect().width>=120));
   }
   a.x=1350;
   b.x=60;
@@ -128,6 +143,8 @@ try {
   await page.waitForSelector('#review');
   assert.equal(await page.evaluate(()=>window.openingTarget),watching);
   assert.ok(await page.evaluate(()=>$('replay').width*$('replay').height<=320*480));
+  assert.ok(await page.evaluate(()=>$('review').clientHeight>=150));
+  assert.equal(await page.locator('#verdict').textContent(),'최종 판정');
   await page.tap('#stopReplay');
   await page.waitForTimeout(3300);
   assert.equal(await page.textContent('#killer'),a.nickname);
@@ -140,7 +157,7 @@ try {
   assert.match(await page.textContent('#history ol'),/둘째현자/);
   await page.tap('#history button');
   await page.tap('#recapPlay');
-  await page.waitForSelector('#review');
+  await page.waitForFunction(()=>!$('review').hidden);
   await page.tap('#stopReplay');
   await page.reload();
   await page.waitForSelector('#historyOpen');

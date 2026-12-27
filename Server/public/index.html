@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f1e6">
-  <title>나의 현자 · 천하제일 현자대전</title>
+  <meta name="theme-color" content="#143f40">
+  <title>나의 현자 · 천하제일 현자대회</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/frame.js"></script>
   <script defer src="/phone-view.js"></script>
@@ -22,7 +22,6 @@
 <body>
   <main class="phone">
     <header>
-      <h1><b class="seal" aria-hidden="true">賢</b>천하제일 현자대전</h1>
       <strong id="matchStage" hidden></strong><small id="onAir"></small>
       <div class="row">
         <span id="connection" role="status">연결 중</span>
@@ -34,15 +33,16 @@
       <div class="lobby-title">
         <div class="row">
           <span class="eyebrow" id="stage">참가 대기실</span>
-          <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
+          <button id="plan" aria-expanded="false" aria-controls="strategyPanel">전략 고르기</button>
         </div>
+        <p id="planHint">시작 전에 전투 전략을 미리 골라 보세요.</p>
         <h2 id="countdown" role="status"></h2>
         <p id="lobbyHint"></p>
       </div>
       <dialog id="credits" aria-label="크레딧" closedby="closerequest"></dialog>
       <div id="profile">
         <div class="row"><label for="nickname">닉네임</label><span id="nameLength"></span></div>
-        <input id="nickname" type="text" placeholder="닉네임을 입력하면 자동 참가" autocomplete="off" enterkeyhint="next" disabled>
+        <input id="nickname" type="text" placeholder="예) 매화검객" autocomplete="off" enterkeyhint="next" disabled>
         <div class="row"><label for="victoryLine">승리 대사 <small>선택</small></label><span id="lineLength"></span></div>
         <input id="victoryLine" type="text" placeholder="우승하면 모두에게 보여 줄 한마디" autocomplete="off" enterkeyhint="done" disabled>
         <p id="saveStatus" role="status"></p>
@@ -60,19 +60,27 @@
         <small id="appearanceHint"></small>
       </section>
       <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
+      <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
     </section>
+    <button id="previewArena" type="button" aria-haspopup="dialog" hidden>전장 보기</button>
+    <dialog id="arenaPreview" aria-labelledby="previewTitle">
+      <h2 id="previewTitle">전장 미리보기</h2>
+      <div role="img" aria-label="전장 전체 지도"></div>
+      <p>전투가 시작되면 자동으로 관전합니다.</p>
+      <form method="dialog"><button>관전 대기로</button></form>
+    </dialog>
     <section class="vitals" hidden>
-      <div class="row"><h2 id="name">현자 배정 중</h2><span id="focusAugment" hidden></span><b id="hp"></b></div>
+      <div class="row"><h2 id="name">현자 배정 중</h2><b id="hp"></b></div>
       <div class="track"><div id="healthTrail"></div><div id="health"></div></div>
     </section>
     <section class="arena" aria-label="내 현자 주변 전투">
       <canvas id="map"></canvas>
-      <div class="row overlay"><span id="count"></span><span id="sectTotals"></span><span id="tick"></span></div>
+      <div class="row overlay"><span id="count"></span><span id="sectTotals"><span data-sect="hwasan">화산 <b id="hwasanCount"></b></span> <span data-sect="shaolin">소림 <b id="shaolinCount"></b></span> <span data-sect="tang">당가 <b id="tangCount"></b></span></span><span id="tick"></span></div>
       <div id="duel" hidden><div></div><b>VS</b><div></div></div>
       <strong id="castName" hidden></strong>
       <div id="headline" hidden role="status"></div>
       <div id="outcome" hidden role="status">
-        <small id="verdict">경기 종료</small>
+        <small id="verdict">최종 판정</small>
         <b id="prologue" hidden>오랜 망설임 끝에 현자는 말했다.</b>
         <strong id="winner"></strong>
         <span id="quote" hidden></span>
@@ -97,14 +105,16 @@
       <div id="hit"></div>
       <strong id="elimination" hidden role="status"></strong>
     </section>
+    <strong id="watchOnly" hidden role="status">관전 전용</strong>
 
-    <section class="controls" hidden>
+    <section id="strategyPanel" class="controls" hidden>
       <div class="row"><h2>전투 전략</h2><small id="killBonus"></small><b id="current" aria-live="polite"></b></div>
       <div class="actions">
         <button data-mode="attack" disabled>공격<span class="mode-time"></span><small>접근 · 타격</small></button>
         <button data-mode="guard" disabled>수비<span class="mode-time"></span><small>피해 감소</small></button>
         <button data-mode="evade" disabled>회피<span class="mode-time"></span><small>거리 확보</small></button>
       </div>
+      <button id="planDone" type="button">선택 완료</button>
       <div class="skills">
         <button id="augment" aria-haspopup="dialog" disabled><span id="augmentName">문파 선택</span><small id="augmentEffect">첫 증강</small></button>
         <button id="ultimate" disabled>필살기<small>선택 대기</small></button>
@@ -120,6 +130,8 @@
         <div id="inspectCards"></div>
         <div id="inspectEffect" role="status"></div>
       </section>
+
+      <strong id="endWatch" hidden>관전 종료</strong>
       <details id="details">
         <summary><span id="summaryRanks">순위와 기록</span></summary>
         <section id="desk" hidden>
@@ -142,13 +154,14 @@
         </div>
       </details>
       <div id="watch">
-        <label for="target" id="watchHint">관전 대상</label>
-        <div class="row"><select id="target" aria-label="관전 대상" disabled></select>
+        <label for="target" id="watchHint">관전대상 변경</label>
+        <div class="row"><div class="watch-select"><select id="target" aria-describedby="watchHelp" aria-label="관전대상 변경" disabled></select></div>
           <button type="button" id="automatic" hidden>자동 복귀</button>
           <button type="button" id="cheer" hidden>응원</button></div>
+        <small id="watchHelp"></small>
         <div id="reactions" role="group" aria-label="공용 화면에 반응 보내기" hidden></div>
       </div>
-      <button type="button" id="returnLobby" hidden>되돌아가기</button>
+      <button type="button" id="returnLobby" hidden>다음 경기로</button>
     </section>
   </main>
   <dialog id="picker" aria-labelledby="pickerTitle" aria-describedby="pickerHint">

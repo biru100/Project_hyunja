@@ -65,8 +65,8 @@ try {
   await see(a,'countdown','선택 마감');
   assert.equal(await a.inputValue('#victoryLine'),'끝까지 망설였다.');
   await capture(a,'countdown');
-  await see(a,'name','#1');
-  await see(b,'name','#2');
+  await see(a,'name','별빛');
+  await see(b,'name','바람');
   await see(wall,'count','2 / 2');
   await Promise.all([a,b].map(p=>p.locator('#picker').waitFor({state:'visible'})));
   await capture(a,'augment-picker');
@@ -124,9 +124,9 @@ try {
   await see(a,'connection','다시 연결 중');
   await see(a,'connection','연결됨');
   await see(a,'current','수비');
-  await see(a,'name','#1');
+  await see(a,'name','별빛');
   await a.reload();
-  await see(a, 'name', '#1');
+  await see(a, 'name', '별빛');
   await see(a, 'current', '수비');
   await see(wall,'count','2 / 2');
   await a.goto('about:blank');
@@ -154,7 +154,7 @@ try {
   await wall.waitForFunction(([tick,hp])=>frame.hits.some(h=>
     h.tick>tick && h.from===2 && h.to===1 && h.hp<hp),[resumeTick,parseInt(health)],{timeout:15000});
   await a.goto(url);
-  await see(a, 'name', '#1');
+  await see(a, 'name', '별빛');
   await see(a, 'current', '수비');
   assert.ok(parseInt(await a.locator('#hp').textContent()) < parseInt(health));
   console.log('Socket retry, refresh and return to same fighter with auto-combat damage OK');
@@ -185,6 +185,12 @@ try {
   }));
   console.table(stats);
   await capture(a,'phone-last');
+  await a.setViewportSize({width:1280,height:720});
+  await capture(a,'pc-battle');
+  assert.ok(await a.evaluate(()=>{
+    const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+    return rect('.vitals').bottom<=rect('#strategyPanel').top && rect('#strategyPanel').bottom<=innerHeight;
+  }));
   await a.setViewportSize({width:740,height:360});
   await capture(a,'phone-landscape');
   assert.deepEqual(errors, []);

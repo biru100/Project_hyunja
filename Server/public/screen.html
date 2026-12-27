@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>공용 전장 · 천하제일 현자대전</title>
+  <title>공용 전장 · 천하제일 현자대회</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/lighting.js"></script>
   <script defer src="/music.js"></script>
@@ -18,7 +18,7 @@
 <body>
   <main class="wall">
     <header>
-      <div class="brand"><small id="onAir">공용 전장</small><h1><b class="seal" aria-hidden="true">賢</b>천하제일 현자대전</h1></div>
+      <div class="brand"><small id="onAir">공용 전장</small><h1>천하제일 현자대전</h1></div>
       <div id="stage" hidden></div>
       <div id="roomCodePanel" hidden>방 번호 <strong id="roomCode"></strong></div>
       <div class="row">
@@ -48,12 +48,10 @@
         <div class="lobby-title">
           <div class="row">
             <span class="eyebrow">참가 대기실</span>
-            <button id="openCredits" aria-haspopup="dialog" aria-controls="credits">크레딧</button>
           </div>
           <h2 id="countdown" role="status"></h2>
           <p id="lobbyHint"></p>
         </div>
-        <dialog id="credits" aria-label="크레딧" closedby="closerequest"></dialog>
         <div class="row lobby-total"><span id="joined"></span><span id="editing"></span></div>
         <ul id="roster" aria-label="참가 확정 명단"></ul>
       </div>
@@ -94,9 +92,10 @@
       </section>
       <div id="invite">
         <img id="qr" alt="전장 참가 QR 코드" hidden>
-        <h2 id="join">QR로 참가</h2>
+        <svg class="camera" aria-hidden="true" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6h7l3-4h8l3 4h7v16H2Z"/><circle cx="16" cy="14" r="5"/></svg>
+        <h2 id="join">휴대폰으로 QR을 스캔하세요</h2>
         <a id="link" target="_blank" rel="noreferrer"></a>
-        <button id="fill" hidden>빈자리에 봇 채우기</button>
+        <button id="fill" hidden>봇으로 150명 채우기 <span aria-hidden="true">＋</span></button>
         <button id="botSetup" aria-haspopup="dialog" aria-controls="botDialog" hidden>봇 설정 · 랜덤</button>
         <span id="spectators"></span>
         <button id="startWithBots" hidden>봇을 채워서 시작</button>
@@ -107,7 +106,7 @@
         <strong id="summary"></strong>
         <small id="bots"></small>
         <p id="note"></p>
-        <button id="next" hidden>다음 경기 열기</button>
+        <button id="next" hidden>다음 경기로</button>
       </div>
       <div class="log"><h2>최근 전투</h2><div id="hit">첫 타격을 기다리는 중</div></div>
     </aside>

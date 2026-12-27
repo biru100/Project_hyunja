@@ -29,7 +29,8 @@ try{
   for (const n of sequence) {
     const row = sect==='shaolin' ? [1,11,2][n] : (sect==='tang' ? 7 : 3) + n;
     const preview = await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundPositionY);
-    assert.equal(Math.round(parseFloat(preview) * 22 / 100), row);
+    assert.equal(preview, -row*68+'px');
+    assert.equal(await hair(n).locator('span').evaluate(el=>getComputedStyle(el).backgroundSize),'408px auto');
     await hair(n).tap();
     await phone.waitForFunction(n=>frame?.loadout?.hair===n,n);
   }
@@ -49,6 +50,19 @@ try{
     if(!round) continue;
     const button=phone.locator('[data-choice="'+id+'"]');
     await button.waitFor({state:'visible',timeout:18000});
+    if(round===1){
+      await phone.evaluate(()=>document.fonts.ready);
+      assert.ok(await phone.evaluate(()=>[...document.fonts].some(f=>f.family==='HyeanGungseo' && f.status==='loaded')));
+      assert.equal(await phone.locator('#choices [data-mark]').count(),3);
+      await phone.waitForFunction(()=>[...document.querySelectorAll('#choices img')].every(img=>img.naturalWidth));
+      for(const [width,height] of [[1280,720],[390,844]]){
+        await phone.setViewportSize({width,height});
+        await phone.screenshot({path:'../Logs/'+sect+'-draft-'+width+'.png'});
+        await phone.tap('#later');
+        await phone.tap('#augment');
+        await button.waitFor({state:'visible'});
+      }
+    }
     if(round===6)await phone.screenshot({path:'../Logs/cards.png'});
     await button.tap();
     await phone.waitForFunction(n=>frame.cards.length===n,round);
