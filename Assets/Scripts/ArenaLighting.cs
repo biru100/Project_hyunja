@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.VFX;
 using Object = UnityEngine.Object;
 
 namespace Hyunja
@@ -23,6 +24,15 @@ namespace Hyunja
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
         RenderTexture straight;
+        readonly Dictionary<string, VisualEffectAsset> victoryAssets = new()
+        {
+            ["hwasan"] = Resources.Load<VisualEffectAsset>("Victory_Hwasan"),
+            ["tang"] = Resources.Load<VisualEffectAsset>("Victory_Tang"),
+            ["shaolin"] = Resources.Load<VisualEffectAsset>("Victory_Shaolin")
+        };
+        VisualEffect victory;
+        RenderTexture victoryBoard;
+        int victoryFrame;
         const int Poses = 6, Cell = 34;
         readonly Sprite[,] frames;
         // All appearances share the normal, shield, damage and Diamond Body materials.
@@ -104,6 +114,7 @@ namespace Hyunja
 
         public void Dispose()
         {
+            StopVictory();
             root.SetActive(false);
             if (main && restoreLayer) main.cullingMask |= 1 << Layer;
             camera.targetTexture = null;
@@ -219,18 +230,78 @@ namespace Hyunja
             GUI.color = prior;
         }
 
-        public void DrawBodies()
+        // Use the isolated fighter camera so the graph's Fit Camera block fills the
+        // presentation without drawing over the main camera or changing the scene.
+        public bool StartVictory(string sect)
         {
-            RenderTexture display = board;
+            if (!SystemInfo.supportsComputeShaders ||
+                !victoryAssets.TryGetValue(sect, out var asset) || !asset) return false;
+            // The calligraphy uses the actual render target aspect for its layout.
+            victoryBoard = Target("Victory", 960, 540, 24);
+            camera.targetTexture = victoryBoard;
+            camera.orthographicSize = 270;
+            var overlay = Child(asset.name);
+            overlay.transform.position = new Vector3(480, -300, 0);
+            victory = overlay.AddComponent<VisualEffect>();
+            victory.visualEffectAsset = asset;
+            victory.pause = true;
+            victoryFrame = 0;
+            materials[0].SetFloat("_Victory", 1);
+            overlay.GetComponent<VFXRenderer>().sortingOrder = 2;
+            return true;
+        }
+
+        public void StopVictory()
+        {
+            if (!victory) return;
+            victory.gameObject.SetActive(false);
+            Object.Destroy(victory.gameObject);
+            victory = null;
+            materials[0].SetFloat("_Victory", 0);
+            camera.targetTexture = board;
+            camera.orthographicSize = 300;
+            Object.Destroy(victoryBoard);
+            victoryBoard = null;
+            Reset();
+        }
+
+        public void StageVictory(Fighter winner, Fighter opponent, double age)
+        {
+            // The shader samples at 30 fps. Keep its fade on the same clock as the result
+            // even when a slow frame exceeds the project's VFX maximum delta time.
+            int frame = (int)(age * 30) + 1;
+            if (frame > victoryFrame)
+            {
+                victory.Simulate(1f / 30, (uint)(frame - victoryFrame));
+                victoryFrame = frame;
+            }
+            Begin(true, 1, Vector2.zero);
+            // Keep the pair clear of Tang's fan and centered inside Shaolin's beads.
+            float center = winner.augment switch { "tang" => 565, "shaolin" => 480, _ => 513 };
+            float x = opponent == null ? 480 : center - 85;
+            Body(winner, winner, new Vector2(x, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
+            if (opponent != null)
+                Body(opponent, opponent, new Vector2(center + 85, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
+            HideUnused();
+            translucent = true;
+        }
+
+        public void DrawBodies(Rect destination)
+        {
+            RenderTexture display = camera.targetTexture;
             if (translucent)
             {
-                if (!straight) straight = Target("Straight alpha fighters", board.width, board.height);
+                if (!straight || straight.height != display.height)
+                {
+                    if (straight) Object.Destroy(straight);
+                    straight = Target("Straight alpha fighters", display.width, display.height);
+                }
                 var prior = RenderTexture.active;
-                Graphics.Blit(board, straight, materials[0], 1);
+                Graphics.Blit(display, straight, materials[0], 1);
                 RenderTexture.active = prior;
                 display = straight;
             }
-            GUI.DrawTexture(new Rect(68,215,960,600), display);
+            GUI.DrawTexture(destination, display);
         }
 
         void Glow(Color tint, Vector2 center, float radius, float strength)

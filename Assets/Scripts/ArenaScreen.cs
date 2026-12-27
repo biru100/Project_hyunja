@@ -616,6 +616,7 @@ namespace Hyunja
             if (!connected)
             {
                 ClearReplay();
+                ClearVictory();
                 lighting.Reset();
                 return;
             }
@@ -652,6 +653,7 @@ namespace Hyunja
             }
             if (state == null || room == null || state.phase == "waiting" || state.phase == "countdown")
                 return;
+            if (state.phase == "finished" && UpdateEnding(now)) return;
             // Populate the camera before URP renders. IMGUI draws its texture later in this frame.
             bool updateBodies = frame != null || settling || impacts.Count > 0 || motions.Count > 0 || attackPoses.Count > 0;
             updateBodies |= diamondFlashes.Count > 0;
@@ -780,6 +782,7 @@ namespace Hyunja
         void ResetEffects()
         {
             ClearReplay();
+            ClearVictory();
             castId = lastFeatureSeq = 0;
             feature = null;
             shot = null;
@@ -1941,7 +1944,14 @@ namespace Hyunja
             GUI.matrix = ScreenTransform(Screen.width, Screen.height);
             Box(-1440, -900, 4320, 2700, Navy);
             bool online = connected && room != null && state != null;
-            if (online && (state.phase == "battle" || (state.phase == "finished" && endingAt >= 0)))
+            if (online && state.phase == "finished" && victoryAt >= 0)
+            {
+                chapter = null;
+                var stage = new Rect(-80, 0, 1600, 900);
+                GUI.DrawTexture(stage, background, ScaleMode.ScaleAndCrop);
+                lighting.DrawBodies(stage);
+            }
+            else if (online && (state.phase == "battle" || (state.phase == "finished" && endingAt >= 0)))
             {
                 chapter = null;
                 GUI.DrawTexture(new Rect(-80, 0, 1600, 900), landscape, ScaleMode.ScaleAndCrop);
@@ -2031,23 +2041,57 @@ namespace Hyunja
             }
         }
 
-        bool DrawReplay()
+        // All three victory graphs draw for 1.9 seconds, hold for 2 and fade for 1.4.
+        const double VictorySeconds = 5.3;
+        double victoryAt = -1;
+        Fighter victor, rival;
+
+        void ClearVictory()
         {
-            if (endingAt < 0) return false;
-            double elapsed = Time.unscaledTimeAsDouble - endingAt;
-            if (elapsed > 2.05 || (elapsed > .15 && lastCapture < endingAt))
+            lighting?.StopVictory();
+            victoryAt = -1;
+            victor = rival = null;
+        }
+
+        bool UpdateEnding(double now)
+        {
+            // Advance even if the Game view isn't repainting or the last capture failed.
+            if (endingAt >= 0)
             {
+                double elapsed = now - endingAt;
+                if (elapsed <= 2.05 && (elapsed <= .15 || lastCapture >= endingAt)) return false;
                 ClearReplay();
+            }
+            if (victor == null) return false;
+            if (victoryAt < 0)
+            {
+                if (recorded > 0) ClearReplay();
+                if (!lighting.StartVictory(victor.augment))
+                {
+                    ClearVictory();
+                    return false;
+                }
+                victoryAt = now;
+            }
+            if (now - victoryAt >= VictorySeconds)
+            {
+                ClearVictory();
                 return false;
             }
-            if (lastCapture < endingAt) return true; // Capture the final blow before overlaying results.
+            lighting.StageVictory(victor, rival, now - victoryAt);
+            return true;
+        }
+
+        void DrawReplay()
+        {
+            double elapsed = Time.unscaledTimeAsDouble - endingAt;
+            if (lastCapture < endingAt) return; // Capture the final blow before overlaying results.
             double at = elapsed < .15 ? endingAt : endingAt - .85 + (elapsed-.15)*.5;
             int i = (writeIndex + duelFrames.Length - 1) % duelFrames.Length;
             for (int n=1; n<recorded && captureTimes[i]>at; n++)
                 i = (i+duelFrames.Length-1) % duelFrames.Length;
             GUI.DrawTexture(ArenaRect, duelFrames[i]);
             Label(68,814,960,"마지막 일격   × 0.5",18,Gold,TextAnchor.MiddleCenter);
-            return true;
         }
 
         void DrawCharges()
@@ -2460,12 +2504,31 @@ namespace Hyunja
             var story = next.broadcast?.focus;
             if (next.phase != "battle")
             {
-                if (next.phase == "finished" && state?.phase == "battle" && state.alive == 2 &&
-                    recorded >= 4 && now - lastCapture < .25) endingAt = now;
+                // Only a live finish may start a recap. A reconnect starts on the result page.
+                if (next.phase == "finished" && state?.phase == "battle")
+                {
+                    if (state.alive == 2 && recorded >= 4 && now - lastCapture < .25) endingAt = now;
+                    if (next.result is { winner: > 0, sect: not null } result)
+                    {
+                        // Keep their appearance without freezing a stealth or attack pose.
+                        var winner = Array.Find(state.players, p => p.id == result.winner);
+                        victor = new Fighter { augment = result.sect, hair = winner?.hair ?? 0 };
+                        if (state.alive == 2)
+                        {
+                            var opponent = Array.Find(state.players, p => p.hp > 0 && p.id != result.winner);
+                            if (opponent != null) rival = new Fighter { augment = opponent.augment, hair = opponent.hair };
+                        }
+                    }
+                }
                 feature = null;
                 shot = null;
                 castId = 0;
                 return;
+            }
+            if (state?.phase == "finished")
+            {
+                ClearReplay();
+                ClearVictory();
             }
             if (state?.phase != "battle" || next.tick < state.tick)
             {
@@ -2795,7 +2858,7 @@ namespace Hyunja
             DrawPlumBlinks(dense, false);
             DrawBodyEffects(dense, false);
             DrawScent(dense, bodyRadius, false);
-            lighting.DrawBodies();
+            lighting.DrawBodies(ArenaRect);
             DrawScent(dense, bodyRadius, true);
             DrawBodyEffects(dense, true);
             DrawPlumBlinks(dense, true);
@@ -2896,11 +2959,7 @@ namespace Hyunja
                          fighters.TryGetValue(castId, out var caster) && caster.hp > 0)
                     Label(68, 814, 960, $"{caster.nickname}   ·   {castTitle}", 18, castColor, TextAnchor.MiddleCenter);
             }
-            if (state.phase == "finished" && !DrawReplay())
-            {
-                DrawChapter(state.phase);
-                return;
-            }
+            if (state.phase == "finished") DrawReplay();
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);
             Label(1098, 667, 275, "최근 전투", 18, Mint);

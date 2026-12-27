@@ -4,6 +4,7 @@ Shader "Hyunja/Arena Sage"
     {
         [PerRendererData] _MainTex("Body", 2D) = "white" {}
         _Flash("Hit flash", Float) = 0
+        [HideInInspector] _Victory("Composite victory in linear space", Float) = 0
         _Sun("Key direction and depth", Vector) = (-0.65,0.76,0.32,0)
         _Bounce("Maximum reflected light", Range(0,1)) = 0.42
         [HideInInspector] _Color("Tint", Color) = (1,1,1,1)
@@ -35,7 +36,7 @@ Shader "Hyunja/Arena Sage"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Sun;
-                float _Flash, _Bounce;
+                float _Flash, _Bounce, _Victory;
             CBUFFER_END
 
             Varyings Vert(Attributes v)
@@ -73,7 +74,8 @@ Shader "Hyunja/Arena Sage"
                 #endif
                 // IMGUI presents the sampled RenderTexture directly to the display.
                 #ifndef UNITY_COLORSPACE_GAMMA
-                    color = LinearToSRGB(saturate(color));
+                    // For victory, convert only after blending the VFX and fighters.
+                    if (_Victory < .5) color = LinearToSRGB(saturate(color));
                 #endif
                 // Preserve the atlas's #211b2b outline during all hit flashes.
                 if (_Flash > .5)
@@ -104,10 +106,15 @@ Shader "Hyunja/Arena Sage"
             #pragma fragment StraightAlpha
             #include "UnityCG.cginc"
             sampler2D _MainTex;
+            float _Victory;
             half4 StraightAlpha(v2f_img i) : SV_Target
             {
                 half4 c = tex2D(_MainTex, i.uv);
-                return half4(c.rgb / max(c.a, .001), c.a);
+                c.rgb /= max(c.a, .001);
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    if (_Victory > .5) c.rgb = LinearToGammaSpace(c.rgb);
+                #endif
+                return c;
             }
             ENDCG
         }
