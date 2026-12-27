@@ -63,6 +63,33 @@ async function update(request, env) {
   return empty(409);
 }
 
+async function activeHost(env) {
+  const item = await env.BUCKET.get(key);
+  const match = item && await item.json();
+  if (match?.grant && match.expires > Date.now() && allowed(match.url,env.ARENA_ORIGIN)) return match;
+}
+
+function relay(match,delegated,payload,extra) {
+  return fetch(new URL(delegated?'/host-session':'/host',match.url).href,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
+    body:JSON.stringify(payload)
+  });
+}
+
+// The signed PC checks the current password. No admin token is requested or accepted.
+async function verifyHost(request,env,password) {
+  if (typeof password!=='string' || !password || new TextEncoder().encode(password).length>128) return empty(400);
+  try {
+    const match = await activeHost(env);
+    if (!match) return empty(503);
+    const {status} = await relay(match,true,{action:'verifyHost',password},{
+      'X-Arena-Source':request.headers.get('cf-connecting-ip') || 'unknown'
+    });
+    return empty([204,401,429,503].includes(status) ? status : 502);
+  } catch { return empty(502); }
+}
+
 // Only the signed PC endpoint can receive host requests. Never persist the roster in R2.
 async function manage(request,env) {
   if (request.method !== 'POST') return empty(405);
@@ -116,9 +143,8 @@ async function manage(request,env) {
       payload.playerId = playerId;
     }
   }
-  const item = await env.BUCKET.get(key);
-  const match = item && await item.json();
-  if (!match?.grant || match.expires <= Date.now() || !allowed(match.url,env.ARENA_ORIGIN)) return empty(503);
+  const match = await activeHost(env);
+  if (!match) return empty(503);
   try {
     // Delegate traffic always goes to a separate authenticated endpoint. Never
     // forward browser-supplied destinations, identity or relay credentials.
@@ -128,11 +154,7 @@ async function manage(request,env) {
     if (roomKey && !login && !logout && !change) extra['X-Arena-Room-Key']=roomKey;
     if (token) extra['X-Arena-Session']=token;
     if (login) extra['X-Arena-Source']=request.headers.get('cf-connecting-ip') || 'unknown';
-    const upstream = await fetch(new URL(delegated?'/host-session':'/host',match.url).href,{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+match.grant,...extra},
-      body:JSON.stringify(payload)
-    });
+    const upstream = await relay(match,delegated,payload,extra);
     if (begin && upstream.status===200) {
       const {ticket}=await upstream.json();
       return typeof ticket==='string' && /^[a-f0-9]{64}$/.test(ticket) ? Response.json({ticket},{headers}) : empty(502);
@@ -153,7 +175,7 @@ async function manage(request,env) {
 
 export async function handle(request,env,assets) {
   const path = new URL(request.url).pathname;
-  if (path === '/api/rtc') return signal(request,env.BUCKET);
+  if (path === '/api/rtc' || path === '/api/host-access') return signal(request,env,path);
   if (path === '/api/admin') return manage(request,env);
   if (path === '/api/match' && request.method === 'PUT') return update(request,env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
@@ -192,7 +214,8 @@ export async function handle(request,env,assets) {
     frameHosts.push(env.ARENA_ORIGIN);
   return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {
     headers:{...headers,...(path === '/admin' ? {'content-security-policy':"default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src "+frameHosts.join(' ')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"} : {}),
-      'content-type':type,'cache-control':path === '/admin' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
+      ...(path === '/host' ? {'content-security-policy':"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"} : {}),
+      'content-type':type,'cache-control':path === '/admin' || path === '/host' ? 'no-store' : binary ? 'public,max-age=3600' : 'no-cache'}
   });
 }
 
@@ -212,20 +235,25 @@ const rtcId = /^[a-f0-9]{32}$/;
 const newId = () => crypto.randomUUID().replaceAll('-','');
 const liveFor = 60000;
 
-async function signal(request,bucket) {
+async function signal(request,env,path) {
+  const bucket = env.BUCKET;
   if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin ||
       request.headers.get('content-type') !== 'application/json') return empty(403);
-  if (Number(request.headers.get('content-length') || Infinity) > 16384) return empty(413);
+  const size = Number(request.headers.get('content-length') || Infinity);
+  if (size > 16384) return empty(413);
   const body = await request.json().catch(()=>null);
   if (!body || typeof body !== 'object') return empty(400);
   const {action,room,secret,id,sdp} = body;
   const reply = value => Response.json(value,{headers});
-  const now = Date.now();
-  if (action === 'create') {
+  if (path === '/api/host-access' || action === 'create') {
+    if (size > 512) return empty(413);
+    const verified = await verifyHost(request,env,body.password);
+    if (path === '/api/host-access' || verified.status!==204) return verified;
     const room = newId(), secret = newId();
-    await bucket.put('rtc/'+room,JSON.stringify({secret,until:now+liveFor}));
+    await bucket.put('rtc/'+room,JSON.stringify({secret,until:Date.now()+liveFor}));
     return reply({room,secret});
   }
+  const now = Date.now();
   if (typeof room !== 'string' || !rtcId.test(room)) return empty(400);
   const base = 'rtc/'+room;
   const record = await bucket.get(base);

@@ -9,10 +9,10 @@ export function createHostHandler(code, execute, operators) {
   // A group of hosts can sign in together. Keep Argon2 work serialized and
   // recheck the normal attempt limits when each request reaches the front.
   let pending = 0, tail = Promise.resolve();
-  async function login(password,source) {
+  async function login(password,source,issueSession) {
     if (pending >= 16) return {status:429};
     pending++;
-    const work = tail.then(()=>operators.login(password,source));
+    const work = tail.then(()=>operators.login(password,source,issueSession));
     tail = work.catch(()=>{});
     try { return await work; }
     finally { pending--; }
@@ -76,9 +76,9 @@ async function handleHost(req, res, execute, operators, login) {
     return fail(await operators.changePassword(command.current,command.next));
   }
   if (delegate && !operators) return fail(503);
-  if (delegate && command?.action==='login') {
+  if (delegate && (command?.action==='login' || command?.action==='verifyHost')) {
     if (Object.keys(command).length!==2) return fail(400);
-    const result=await login(command.password,req.headers['x-arena-source']);
+    const result=await login(command.password,req.headers['x-arena-source'],command.action==='login');
     if(result.status!==200) return fail(result.status);
     return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({token:result.token}));
   }

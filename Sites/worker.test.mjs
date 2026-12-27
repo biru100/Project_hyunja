@@ -373,14 +373,38 @@ test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과
     delete:key=>store.delete(key),
     list:({prefix})=>({objects:[...store.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))})
   };
-  const post = (payload,origin='https://site.test')=>{
+  const post = (payload,origin='https://site.test',path='/api/rtc')=>{
     const body = JSON.stringify(payload);
-    return handle(new Request('https://site.test/api/rtc',{method:'POST',body,headers:{
+    return handle(new Request('https://site.test'+path,{method:'POST',body,headers:{
       origin,'content-length':String(body.length),'content-type':'application/json'
     }}),{BUCKET},{});
   };
   assert.equal((await post({action:'create'},'https://other.test')).status,403);
-  const host = await (await post({action:'create'})).json();
+  const create = {action:'create',password:'test-only',url:'https://bad.invalid',token:'fake'};
+  assert.equal((await post(create)).status,503);
+  const grant = 'ab'.repeat(32);
+  BUCKET.put('current-match.json',JSON.stringify({grant,url:matchUrl,expires:Date.now()+60000}));
+  for (const password of [undefined,'',true,'가'.repeat(43)])
+    assert.equal((await post({action:'create',password})).status,400);
+  assert.equal(fetch.mock.callCount(),0);
+  const check = (status)=>fetch.mock.mockImplementationOnce(async (url,opts)=>{
+    assert.equal(url,'https://match.trycloudflare.com/host-session');
+    assert.equal(opts.redirect,'error');
+    assert.equal(opts.headers.Authorization,'Bearer '+grant);
+    assert.deepEqual(JSON.parse(opts.body),{action:'verifyHost',password:create.password});
+    return new Response(null,{status});
+  });
+  for (const status of [401,429,503,200]) {
+    check(status);
+    assert.equal((await post(create)).status,status===200 ? 502 : status);
+  }
+  check(204);
+  assert.equal((await post(create,undefined,'/api/host-access')).status,204);
+  assert.equal(store.size,1);
+  check(204);
+  const host = await (await post(create)).json();
+  assert.deepEqual(Object.keys(host).sort(),['room','secret']);
+  assert.deepEqual(Object.keys(BUCKET.get('rtc/'+host.room).json()).sort(),['secret','until']);
   const {room} = host;
   const sdp = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel';
   const {id} = await (await post({action:'offer',room,sdp})).json();

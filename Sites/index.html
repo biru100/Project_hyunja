@@ -36,7 +36,7 @@
       </label>
       <button id="join" disabled>경기 확인 중</button>
       <p id="status" role="status">현재 경기 정보를 불러오고 있습니다.</p>
-      <a class="web-host" href="/host">방 만들기 <small>설치 없이 웹에서</small></a>
+      <a class="web-host" href="/host">방 만들기 <small>웹 · 비밀번호 필요</small></a>
       <button class="host-open" data-dialog="host">내 PC로 방 열기 <span>Windows</span></button>
       <noscript><a href="/join">현재 경기로 이동</a></noscript>
     </section>
@@ -44,7 +44,7 @@
   <dialog id="host" aria-labelledby="hostTitle">
     <div class="top"><h2 id="hostTitle">내 PC로 방 열기</h2><button class="close" aria-label="닫기">×</button></div>
     <div class="scroll">
-      <p>Windows 10·11 64비트 PC에서 관리자 로그인 없이 방을 열 수 있어요.</p>
+      <p>Windows 10·11 64비트 PC에서 실행하고 방 만들기 비밀번호를 입력하세요. 참가자에게는 QR이나 링크만 공유하세요.</p>
       <ol>
         <li><h3>HyunjaHost.exe 실행</h3>처음 실행할 때 Node.js와 Cloudflare 터널을 자동으로 내려받습니다. 약 150MB가 필요해요.</li>
         <li><h3>전용 QR 또는 링크 공유</h3>브라우저에 방장 화면이 열립니다. 참가자는 휴대폰으로 QR을 찍거나 링크를 여세요. 홈페이지 방 번호는 사용하지 않습니다.</li>
