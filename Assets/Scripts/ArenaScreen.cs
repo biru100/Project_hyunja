@@ -161,6 +161,12 @@ namespace Hyunja
         static readonly Color Red = new Color32(255, 151, 118, 255);
         static readonly Color Blue = new Color32(149, 199, 255, 255);
         static readonly Color Dim = new Color32(164, 184, 207, 255);
+        static readonly Color Edge = new Color32(9, 24, 45, 255);
+        static readonly Color Coral = new Color32(255, 172, 130, 255);
+        static readonly Color Amber = new Color32(255, 218, 128, 255);
+        static readonly Color JadeWind = new Color32(103, 243, 192, 255);
+        static readonly Color Venom = new Color32(216, 151, 255, 255);
+        static readonly Color ContactLight = new Color32(255, 249, 218, 255);
 
         static readonly Color Ink = new Color32(46, 37, 28, 255);
         static readonly Color Jade = new Color32(18, 84, 68, 255);
@@ -209,7 +215,8 @@ namespace Hyunja
         readonly Dictionary<int, double> diamondFlashes = new();
         readonly Dictionary<(int tick, int target), (int attacker, int damage)> contacts = new();
         readonly List<(Vector2 center, float radius, double start, bool strong)> winds = new();
-        readonly List<(CombatFeedback cue, Accent accent, double start)> accents = new();
+        readonly List<(CombatFeedback cue, Accent accent, double start, bool echo)> accents = new();
+        int firstVisibleTick;
         readonly Dictionary<int, AttackMotion> motions = new();
         // Frame playback survives the short lunge and simultaneous hit recoil.
         readonly Dictionary<int, (double start, double duration, bool repeat)> attackPoses = new();
@@ -603,6 +610,7 @@ namespace Hyunja
                 qr = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                 ImageConversion.LoadImage(qr, Convert.FromBase64String(room.qr), true);
             }
+            bool relayout = false;
             if (frame != null)
             {
                 var next = JsonUtility.FromJson<BattleState>(frame);
@@ -613,9 +621,8 @@ namespace Hyunja
                 lighting.Snapshot(state, next, fighters);
                 UpdateEffects(next, now);
                 UpdateBroadcast(next, now);
-                bool relayout = state == null || state.tick != next.tick || state.phase != next.phase;
+                relayout = state == null || state.tick != next.tick || state.phase != next.phase;
                 state = next;
-                if (state.phase == "battle" && state.alive > DetailLimit && relayout) LayoutCrowd();
                 arrived = now;
                 compact = CompactLabels();
             }
@@ -626,9 +633,41 @@ namespace Hyunja
             updateBodies |= diamondFlashes.Count > 0;
             settling = now < travelUntil;
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
-            if (dense && updateBodies) SampleCrowd();
+            // Recompute the normal shot even during a close-up. It must be ready to return
+            // to a moving arena, including a 17 → 16 survivor transition.
+            bool leavingShot = boardZoom != wideZoom;
+            boardZoom = wideZoom;
+            boardOffset = wideOffset;
             UpdateCamera(Time.unscaledDeltaTime);
-            updateBodies |= following;
+            if (dense && relayout) FrameCrowd();
+            wideZoom = boardZoom;
+            wideOffset = boardOffset;
+            if (shot != null)
+            {
+                float weight = shot.Weight(now);
+                if (!fighters.TryGetValue(shot.owner, out var hero) || hero.hp <= 0 || weight <= 0 && now > shot.start)
+                    shot = null;
+                else
+                {
+                    float zoom = dense ? 2.3f : 1.45f;
+                    float peak = wideZoom * zoom;
+                    var center = Position(hero);
+                    var bias = ((shot.contact ?? center) - center) * (.3f * peak);
+                    bias.x = Mathf.Clamp(bias.x, -960*.21f, 960*.21f);
+                    bias.y = Mathf.Clamp(bias.y, -600*.21f, 600*.21f);
+                    // Keep the outer rail in frame at the arena edges.
+                    var offset = new Vector2(480,300) - center * peak - bias;
+                    offset.x = peak < 1 ? 480*(1-peak) : Mathf.Clamp(offset.x, 960*(1-peak), 0);
+                    offset.y = peak < 1 ? 300*(1-peak) : Mathf.Clamp(offset.y, 600*(1-peak), 0);
+                    boardOffset = Vector2.Lerp(wideOffset, offset, weight);
+                    boardZoom = Mathf.Lerp(wideZoom, peak, weight);
+                    bodyRadius = Mathf.RoundToInt(bodyRadius * Mathf.Lerp(1, Mathf.Min(1.6f, zoom), weight));
+                }
+            }
+            bool reframing = leavingShot || shot != null;
+            updateBodies |= following || reframing;
+            if (dense && (relayout || reframing)) LayoutCrowd(reframing);
+            if (dense && updateBodies) SampleCrowd();
             lighting.Begin(updateBodies, ArenaScale * boardZoom, boardOffset);
             if (updateBodies)
             {
@@ -655,7 +694,6 @@ namespace Hyunja
                         else ApplyStride(p, ref scale, ref lean);
                     }
                     if (p.hp <= 0 && (dense || pose == p)) continue;
-                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(p.hp > 0 ? p : pose));
                     int cutFrame = -1;
                     if (attackPoses.TryGetValue(p.id, out var cut))
                     {
@@ -668,6 +706,8 @@ namespace Hyunja
                         if (now < until) flash = 3;
                         else diamondFlashes.Remove(p.id);
                     }
+                    if (dense && !markers.ContainsKey(p.id)) continue;
+                    var center = dense ? markers[p.id] - new Vector2(68,215) : Project(Position(p.hp > 0 ? p : pose));
                     lighting.Body(p, pose, center, bodyRadius, flash, scale, offset, lean, facingRight.Contains(p.id), cutFrame);
                 }
             }
@@ -716,10 +756,13 @@ namespace Hyunja
         void ResetEffects()
         {
             ClearReplay();
-            castId = 0;
+            castId = lastFeatureSeq = 0;
             feature = null;
+            shot = null;
             castStart = -10;
             following = false;
+            wideZoom = boardZoom = 1;
+            wideOffset = boardOffset = Vector2.zero;
             rockTails.Clear();
             inkSlashes.Clear();
             fanTails.Clear();
@@ -771,7 +814,11 @@ namespace Hyunja
         {
             bool transition = state == null || next.tick < state.tick ||
                               (next.phase != "battle" && next.phase != "finished");
-            if (transition) ResetEffects();
+            if (transition)
+            {
+                ResetEffects();
+                firstVisibleTick = next.tick;
+            }
             else if (next.tick == state.tick && next.phase == state.phase) return;
 
             // Each snapshot contains all casts of the last 16 ticks, in order.
@@ -879,7 +926,8 @@ namespace Hyunja
                         if (cue.owner != p.id || cue.tick != tick || cue.kind is not ("T13" or "T07" or "T15")) continue;
                         at = new Vector2(cue.x, cue.y);
                         // Only the newer release has a radius in a double snapshot.
-                        if (age == 1 && p.actionMask == 3) radius = cue.kind == "T13" ? 64.8f : fan.reach;
+                        if (age == 1 && p.actionMask == 3)
+                            radius = cue.kind switch { "T13" => 64.8f, "T15" => 115.2f, _ => fan.reach };
                         break;
                     }
                     winds.Add((at, radius, now - age * room.rules.tickMs * .001, p.fivePoisons));
@@ -998,9 +1046,9 @@ namespace Hyunja
         // Higher entries win when a crowd produces more contacts than can be read.
         // Keep numbers independent of the much shorter sparks and their display cap.
         const double DamageSeconds = .75;
-        readonly List<(int target, Vector2 point, string label, Color color, int lane, double start, int tick, int size)> damageLabels = new();
+        readonly List<(int target, Vector2 point, string label, Color color, int lane, double start, int tick, int size, bool featured)> damageLabels = new();
 
-        void AddDamageLabel(int target, Vector2 point, string label, Color color, double now, int tick, int size = 19)
+        void AddDamageLabel(int target, Vector2 point, string label, Color color, double now, int tick, bool featured, int size = 19)
         {
             int lane = 0;
             foreach (var prior in damageLabels)
@@ -1009,8 +1057,13 @@ namespace Hyunja
                 if (prior.tick == tick && prior.label == label && (label is "MISS" or "BLOCK")) return;
                 lane = (prior.lane + 1) % 4;
             }
-            if (damageLabels.Count >= 32) damageLabels.RemoveAt(0);
-            damageLabels.Add((target, point, label, color, lane, now, tick, size));
+            if (damageLabels.Count >= 32)
+            {
+                int slot = damageLabels.FindIndex(item => !item.featured);
+                if (slot < 0 && !featured) return;
+                damageLabels.RemoveAt(Math.Max(0, slot));
+            }
+            damageLabels.Add((target, point, label, color, lane, now, tick, size, featured));
         }
 
         readonly Dictionary<(int tick, int owner, int target), (int loss, int logged, bool strong, bool poison, Vector2 point)> damageGroups = new();
@@ -1018,17 +1071,27 @@ namespace Hyunja
         void CollectDamage(BattleState next, double now)
         {
             damageGroups.Clear();
+            var focus = next.broadcast?.focus;
+            bool Featured(int id, int target) => id == focus?.id || target == focus?.id;
             foreach (var parry in next.cues)
                 if (parry.kind == "H07Parry" && parry.start > state.tick && parry.start >= next.tick - 1 &&
                     parry.start <= next.tick && fighters.TryGetValue(parry.owner, out var defender))
-                    AddDamageLabel(parry.owner, ArenaPoint(defender.x, defender.y), "BLOCK", Blue, now, parry.start);
+                    AddDamageLabel(parry.owner, ArenaPoint(defender.x, defender.y), "BLOCK", Blue, now, parry.start,
+                        Featured(parry.owner, parry.owner));
             foreach (var cue in next.feedback ?? Array.Empty<CombatFeedback>())
             {
                 if (cue.tick <= state.tick || cue.tick < next.tick - 1 || cue.tick > next.tick ||
                     cue.target == 0) continue;
                 if (cue.kind is "evade" or "T14")
-                    AddDamageLabel(cue.target, ArenaPoint(cue.x, cue.y), "MISS", Mint, now, cue.tick);
+                    AddDamageLabel(cue.target, ArenaPoint(cue.x, cue.y), "MISS", Mint, now, cue.tick, Featured(cue.owner, cue.target));
                 if (cue.value <= 0) continue;
+                if (cue.kind is "heal" or "S10" or "SU2" or "T12")
+                {
+                    bool featured = Featured(cue.owner, cue.target);
+                    if (featured || next.alive <= DetailLimit)
+                        AddDamageLabel(cue.target, ArenaPoint(cue.x, cue.y), $"+{cue.value}", Mint, now, cue.tick, featured);
+                    continue;
+                }
                 if (cue.kind is not ("hit" or "H01" or "H03" or "H04" or "H06" or "H09" or "H10" or "H13" or "H14"
                     or "HU1" or "HU2" or "HU3" or "S04" or "S11" or "SU1"
                     or "poison" or "T04" or "T05" or "TU3")) continue;
@@ -1046,7 +1109,8 @@ namespace Hyunja
                 if (hit.damage == 0)
                 {
                     if (fighters.TryGetValue(hit.to, out var defended))
-                        AddDamageLabel(hit.to, ArenaPoint(defended.x, defended.y), hit.Result, hit.miss ? Mint : Blue, now, hit.tick);
+                        AddDamageLabel(hit.to, ArenaPoint(defended.x, defended.y), hit.Result, hit.miss ? Mint : Blue, now, hit.tick,
+                            Featured(hit.from, hit.to));
                     continue;
                 }
                 var key = (hit.tick, hit.from, hit.to);
@@ -1064,9 +1128,10 @@ namespace Hyunja
                 var group = pair.Value;
                 int amount = Math.Max(group.loss, group.logged);
                 bool big = group.strong || amount >= 20;
-                if (!big && next.alive > DetailLimit) continue;
-                var color = group.poison ? new Color(.85f,.59f,1f) : big ? Gold : Color.white;
-                AddDamageLabel(pair.Key.target, group.point, $"−{amount}", color, now, pair.Key.tick, big ? 22 : 18);
+                bool featured = Featured(pair.Key.owner, pair.Key.target);
+                if (!big && next.alive > DetailLimit && !featured) continue;
+                var color = group.poison ? Venom : big ? Gold : Color.white;
+                AddDamageLabel(pair.Key.target, group.point, $"−{amount}", color, now, pair.Key.tick, featured, big ? 22 : 18);
             }
         }
 
@@ -1076,22 +1141,28 @@ namespace Hyunja
             foreach (var item in damageLabels)
             {
                 float t = Mathf.Clamp01((float)((now - item.start) / DamageSeconds));
-                var point = dense && markers.TryGetValue(item.target, out var marker) ? marker : new Vector2(68,215) + Project(item.point);
+                var point = new Vector2(68,215) + ActorPoint(item.target, dense, Project(item.point));
+                if (!ArenaRect.Contains(point)) continue;
                 bool defended = item.label is "MISS" or "BLOCK";
-                float offset = defended ? 50 : 29;
+                bool quiet = dense && !item.featured;
+                float offset = Mathf.Max(bodyRadius + 12, defended ? 50 : 29);
                 float x = Mathf.Clamp(point.x + (item.lane % 2 == 0 ? offset : -offset), 129, 967);
-                float gap = 66 + 28*(item.lane/2);
-                float y = Mathf.Clamp(point.y + (point.y < 215 + gap + 34 ? gap : -gap) - 34*t*(2-t), 215, 767);
-                int size = Mathf.RoundToInt(item.size + 6*Mathf.Max(0, 1-5*t));
+                float gap = bodyRadius + 48 + 28*(item.lane/2);
+                bool below = item.label.StartsWith("+", StringComparison.Ordinal) ? point.y + gap + 24 < 780 : point.y < 215 + gap + 34;
+                float y = Mathf.Clamp(point.y + (below ? gap+24 : -gap) - 34*t*(2-t), 215, 767);
+                int size = quiet ? 14 : Mathf.RoundToInt(item.size + 6*Mathf.Max(0, 1-5*t));
                 float alpha = Mathf.Clamp01((1-t)*2.5f);
                 var color = item.color;
                 color.a = alpha;
-                Label(x-59, y+2, 122, item.label, size, new Color(0,0,0,alpha), TextAnchor.MiddleCenter);
+                var edge = Edge;
+                edge.a = alpha;
+                Label(x-60, y+2, 122, item.label, size, edge, TextAnchor.MiddleCenter);
+                if (!quiet) Label(x-62, y-1, 122, item.label, size, edge, TextAnchor.MiddleCenter);
                 Label(x-61, y, 122, item.label, size, color, TextAnchor.MiddleCenter);
             }
         }
 
-        enum Accent { None, Step, Contact, Heal, Mark, Ward, Cut, Punch, Burst, Ultimate, Kill }
+        enum Accent { None, Step, Contact, Heal, Ward, Cut, Punch, Transfer, Burst, Ultimate, Kill }
 
         static double Lifetime(Accent accent) => accent switch
         {
@@ -1103,6 +1174,7 @@ namespace Hyunja
         static int Layer(Accent accent) => accent switch
         {
             Accent.Kill => 2,
+            Accent.Transfer => 3,
             Accent.Contact or Accent.Cut or Accent.Punch or Accent.Burst or Accent.Ultimate => 1,
             _ => 0
         };
@@ -1116,40 +1188,82 @@ namespace Hyunja
                 "HU1" or "HU2" or "HU3" => Accent.Ultimate,
                 "poison" or "T04" or "T05" or "TU3" => Accent.Burst,
                 "H01" or "H03" or "H04" or "H06" or "H09" or "H10" or "H13" or "H14" => Accent.Cut,
-                "S04" or "SU1" => Accent.Punch,
+                "S04" or "S11" or "SU1" => Accent.Punch,
                 "S07" or "guard" or "charge" or "T09" or "T14" or "evade" => Accent.Ward,
                 "heal" or "S10" or "SU2" or "T12" => Accent.Heal,
-                "T08" => Accent.Mark,
-                "H08" or "H15" or "S01" or "S02" or "S14" or "T13" or "T06" => Accent.Step,
-                "hit" when cue.value >= 16 || next.alive <= DetailLimit => Accent.Contact,
+                "T06" or "T08" => Accent.Transfer,
+                "H08" or "H15" or "S01" or "S02" or "S03" or "S14" or "T13" => Accent.Step,
+                "hit" when cue.value >= 16 || next.alive <= DetailLimit || next.broadcast?.focus?.id == cue.owner => Accent.Contact,
                 _ => Accent.None
             };
             if (accent == Accent.None) return;
+            if (Layer(accent) == 1 && cue.value <= 0) return;
             int cap = next.alive > DetailLimit ? 16 : 32;
-            int slot = -1;
+            int slot = -1, weakest = int.MaxValue;
+            int? subject = next.broadcast?.focus?.id;
+            int Rank(CombatFeedback e, Accent a) => (e.owner == subject || e.target == subject ? 32 : 0) + (int)a;
+            bool echo = cue.kind == "H10";
             for (int i = 0; i < accents.Count; i++)
             {
                 var old = accents[i];
-                // Collapse same-tick bonuses, but keep a lethal blow and its death marker.
-                if (old.cue.tick == cue.tick && old.cue.target == cue.target &&
-                    (cue.target != 0 || old.cue.owner == cue.owner) &&
-                    Layer(old.accent) == Layer(accent))
+                if (old.cue.tick == cue.tick && old.cue.target == cue.target && old.cue.owner == cue.owner &&
+                    (Layer(accent) == 1 && Layer(old.accent) == 1 || old.cue.kind == cue.kind))
                 {
-                    if (old.cue.kind == "H04" && accent == Accent.Cut) return;
+                    // Keep one impact per attacker/target and give the charged blade precedence.
+                    if (old.accent == Accent.Cut && accent == Accent.Cut)
+                    {
+                        echo |= old.echo;
+                        if (old.cue.kind is "H09" or "H04" || cue.kind == "H10") cue = old.cue;
+                    }
+                    else if ((int)old.accent > (int)accent) return;
                     slot = i;
                     break;
                 }
-                if (accents.Count >= cap && (slot < 0 || (int)old.accent < (int)accents[slot].accent ||
-                    (old.accent == accents[slot].accent && old.start < accents[slot].start)))
+                if (accents.Count < cap) continue;
+                int rank = Rank(old.cue, old.accent);
+                if (rank < weakest || rank == weakest && old.start < accents[slot].start)
+                {
+                    weakest = rank;
                     slot = i;
+                }
             }
-            if (slot >= 0 && (int)accents[slot].accent > (int)accent) return;
+            if (slot >= 0 && Rank(accents[slot].cue, accents[slot].accent) > Rank(cue, accent)) return;
             // The later hit in a two-tick packet follows the first sprite flash.
             if (cue.tick == next.tick && next.tick - state.tick > 1 &&
                 fighters.TryGetValue(cue.target, out var p) && p.impact >> 2 != 0 && (p.impact & 3) != 0)
                 now += room.rules.tickMs * .001;
-            if (slot < 0) accents.Add((cue, accent, now));
-            else accents[slot] = (cue, accent, now);
+            if (slot < 0) accents.Add((cue, accent, now, echo));
+            else accents[slot] = (cue, accent, now, echo);
+        }
+
+        Vector2 ActorPoint(int id, bool dense, Vector2 fallback)
+        {
+            if (dense && markers.TryGetValue(id, out var point)) return point - new Vector2(68,215);
+            return fighters.TryGetValue(id, out var p) && p.hp > 0 ? Project(Position(p)) : fallback;
+        }
+
+        static void Spark(Vector2 point, int size, Color color)
+        {
+            float x = Mathf.Round(point.x - size*.5f), y = Mathf.Round(point.y - size*.5f);
+            Box(x-1, y-1, size+2, size+2, Edge);
+            Box(x, y, size, size, color);
+        }
+
+        static void DrawTrail(Vector2 from, Vector2 to, float t, Color color, float width, float pad = 0)
+        {
+            var delta = to - from;
+            float length = delta.magnitude;
+            if (length <= 2*pad + 1) return;
+            float span = length - 2*pad;
+            float tail = pad + t*t*span;
+            float extent = pad + Mathf.Min(1,t*2.7f)*span - tail;
+            var saved = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg, from);
+            var edge = Edge;
+            edge.a = color.a;
+            Box(from.x + tail, from.y - width/2 - 1, extent, width+2, edge);
+            Box(from.x + tail, from.y - width/2, extent, width, color);
+            GUI.matrix = saved;
         }
 
         void DrawAccents(bool dense)
@@ -1158,64 +1272,66 @@ namespace Hyunja
             double now = Time.unscaledTimeAsDouble;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
             var saved = GUI.matrix;
-            foreach (var (cue, accent, start) in accents)
+            foreach (var (cue, accent, start, echo) in accents)
             {
                 float t = (float)((now - start) / Lifetime(accent));
                 if (t < 0 || t >= 1) continue;
                 // Locations survive death. For packed fighters align the flash with the displayed body.
                 var at = Project(ArenaPoint(cue.x, cue.y));
-                var center = at;
-                if (dense && markers.TryGetValue(cue.target, out var marker))
-                    center = marker - new Vector2(68, 215);
-                else if (!dense && Layer(accent) == 0 && fighters.TryGetValue(cue.target, out var actor))
-                    center = Project(Position(actor));
-                float alpha = (1 - t*t) * (dense ? .76f : 1);
-                float radius = (dense ? 12 : 15) + 10 * t;
+                var center = accent == Accent.Kill ? at : ActorPoint(cue.target, dense, at);
+                var source = ActorPoint(cue.owner, dense, at);
+                bool quiet = dense && cue.owner != feature?.id && cue.target != feature?.id;
+                bool poison = cue.kind is "poison" or "T04" or "T05";
+                bool charged = cue.kind is "H04" or "H09";
+                bool contact = Layer(accent) == 1;
+                bool fistHit = accent == Accent.Punch ||
+                    (accent == Accent.Contact && fighters.TryGetValue(cue.owner, out var monk) && monk.augment == "shaolin");
                 var color = accent switch
                 {
-                    Accent.Kill or Accent.Punch => Gold,
-                    Accent.Heal or Accent.Burst => Mint,
-                    Accent.Cut when cue.kind == "H09" => Gold,
-                    Accent.Cut or Accent.Ultimate => Red,
-                    Accent.Contact => Color.white,
+                    Accent.Kill or Accent.Punch => Amber,
+                    Accent.Burst when poison => Venom,
+                    Accent.Heal or Accent.Burst or Accent.Transfer => JadeWind,
+                    Accent.Cut when charged => ContactLight,
+                    Accent.Cut or Accent.Ultimate => Coral,
+                    Accent.Contact => fistHit ? Amber : Coral,
                     Accent.Ward when cue.kind is "guard" or "T14" or "evade" => Blue,
-                    _ => cue.kind[0] == 'T' ? Mint : cue.kind[0] == 'H' ? Red : Gold
+                    _ => cue.kind[0] == 'T' ? JadeWind : cue.kind[0] == 'H' ? Coral : Amber
                 };
-                color.a = alpha;
+                color.a = (1 - t*t) * (quiet ? .38f : 1);
+                if (cue.kind is "HU3" or "H01" or "H13") DrawTrail(source, center, t, color, quiet ? 1 : 2, bodyRadius*.8f);
                 switch (accent)
                 {
+                    case Accent.Transfer:
+                        // T06 starts at the bursting victim. T08 returns to the attacker.
+                        if (!fighters.TryGetValue(cue.target, out var recipient) || recipient.hp <= 0) break;
+                        DrawTrail(cue.kind == "T06" ? at : source, center, t, color, quiet ? 1 : 2.5f, bodyRadius*.5f);
+                        if (t >= .37f) Disc(center, bodyRadius*(.9f+.22f*t), color, quiet ? 1 : 2);
+                        break;
                     case Accent.Step:
-                        if (center != at)
-                        {
-                            var delta = center - at;
-                            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, at);
-                            Box(at.x, at.y - 1, Mathf.Min(delta.magnitude, 96), 2, color);
-                            GUI.matrix = saved;
-                        }
-                        Disc(at, 6 + 9*t, color, 2);
+                        DrawTrail(at, center, t, color, quiet ? 1 : 2);
                         break;
                     case Accent.Heal:
-                        var plus = center + new Vector2(13, 4 - 13*t);
+                        var plus = center + new Vector2(bodyRadius*.8f, 4 - 13*t);
                         Box(plus.x - 5, plus.y - 1.5f, 10, 3, color);
                         Box(plus.x - 1.5f, plus.y - 5, 3, 10, color);
                         break;
-                    case Accent.Mark:
-                        GUIUtility.RotateAroundPivot(45, center);
-                        Box(center.x - 4, center.y - 4, 8, 8, color);
-                        GUI.matrix = saved;
-                        break;
                     case Accent.Ward:
-                        Disc(center, 21 - t*6, color, 2);
+                        Disc(center, bodyRadius * (cue.kind == "T09" ? 1.35f-.45f*t : .9f+.35f*t), color, quiet ? 1 : 2);
                         break;
                     case Accent.Cut:
                     case Accent.Ultimate:
                     case Accent.Kill:
                         bool end = accent == Accent.Kill;
-                        float length = (accent == Accent.Ultimate || cue.kind == "H04" ? 27 : end ? 17 : 19) * (1 - .4f*t);
+                        float length = (accent == Accent.Ultimate || charged ? 1.55f : 1.05f) * bodyRadius * (1 - .4f*t);
                         GUIUtility.RotateAroundPivot(end ? 45 : ((cue.tick/4 & 1) == 0 ? -32 : 32), center);
-                        Box(center.x - length, center.y - 1, length*2, 2, color);
-                        if (cue.kind == "H10") Box(center.x - length, center.y + 4, length*2, 2, color);
-                        if (end || accent == Accent.Ultimate || cue.kind == "H04")
+                        Box(center.x - length, center.y - 1, length*2, charged ? 3 : quiet ? 1 : 2, color);
+                        if (echo)
+                        {
+                            var pink = PlumRing;
+                            pink.a = color.a;
+                            Box(center.x - length, center.y + 4, length*2, 1.5f, pink);
+                        }
+                        if (end || accent == Accent.Ultimate)
                             Box(center.x - 1, center.y - length, 2, length*2, color);
                         GUI.matrix = saved;
                         if (end) Disc(center, 9 + 21*t, color, 2);
@@ -1223,11 +1339,16 @@ namespace Hyunja
                     case Accent.Burst:
                     case Accent.Punch:
                     case Accent.Contact:
-                        bool burst = accent == Accent.Burst;
-                        float size = 1.1f * (radius + Mathf.Min(cue.value/6f, 6));
-                        Disc(center, size, color, cue.value >= 20 ? 3 : 2);
-                        if (burst) Disc(center, size*.65f, color, 2);
+                        float size = bodyRadius * (.8f + .55f*t) + Mathf.Min(cue.value/6f, 6);
+                        if (fistHit)
+                            DrawTrail(Vector2.MoveTowards(center, source, bodyRadius*1.7f), center, t, color, quiet ? 2 : 4);
+                        else Disc(center, size, color, quiet ? 1 : cue.value >= 20 ? 3 : 2);
                         break;
+                }
+                if (!quiet && contact && now - start < .07 && cue.kind != "S11")
+                {
+                    var point = center + (poison ? Vector2.up*.68f : (source-center).normalized*.8f) * bodyRadius;
+                    Spark(point, cue.value >= 20 || charged ? 5 : 3, poison ? new Color32(249,216,255,255) : ContactLight);
                 }
             }
             GUI.EndGroup();
@@ -1300,6 +1421,7 @@ namespace Hyunja
                 if (p.scentTarget == 0 || (front ? p.scentAge >= 18 : !p.scentMoving) ||
                     !fighters.TryGetValue(p.scentTarget, out var target) ||
                     blinking.Contains(p.id) || blinking.Contains(target.id)) continue;
+                if (dense && (!markers.ContainsKey(p.id) || !markers.ContainsKey(target.id))) continue;
                 Vector2 a = dense ? markers[p.id] : FighterPoint(p);
                 Vector2 b = dense ? markers[target.id] : FighterPoint(target);
                 var delta = b - a;
@@ -1376,7 +1498,7 @@ namespace Hyunja
                     if (i >= 24) continue;
                     qiLabels.Add(cue.owner);
                     SkillFrame(qiGuardHit, 8, 6, cue.guards > 0 ? i : 24+i, center,
-                        5.4f*r, .5f, .5f, cue.angle+180, 1);
+                        5.4f*r, .5f, .5f, cue.angle+180, cue.guards > 0 ? .68f : 1);
                     continue;
                 }
                 if (cue.kind == "S07" || cue.kind == "S07Hit")
@@ -1396,20 +1518,27 @@ namespace Hyunja
                         SkillFrame(attack, frames, 1, blade, center, size, .5f, .5f, 0, .85f);
                         SkillFrame(attack, frames, 1, blade, center, size, .5f, .5f, 180, .85f);
                     }
-                    SkillFrame(front ? whirlFront : whirlBack, 6, 5, i, center, 6*r, .5f, .5f, 0, 1,
+                    SkillFrame(front ? whirlFront : whirlBack, 6, 5, i, center, 6*r, .5f, .5f, 0, Mathf.Lerp(1, .42f, age),
                         facingRight.Contains(cue.owner));
                     continue;
                 }
                 if (cue.kind == "H07Parry")
                 {
                     // The captured burst faces left and meets the attack at the veil's edge.
-                    SkillFrame(parry, 6, 4, i, center, 2.4f*r, 1.05f, .5f, cue.angle + 180, .98f);
+                    bool final = cue.guards == 0;
+                    float strength = final || !dense ? 1 : .62f;
+                    SkillFrame(parry, 6, 4, i, center, 2.4f*r, 1.05f, .5f, cue.angle + 180, strength);
+                    if (cue.start > firstVisibleTick && age < .075f)
+                    {
+                        float angle = cue.angle * Mathf.Deg2Rad;
+                        Spark(center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * r, final ? 6 : 3, ContactLight);
+                    }
                     continue;
                 }
                 if (i >= 64) continue;
                 // 64 frames without blossoms, then 40 per remaining guard count.
                 if (cue.guards > 0 && i < 40) i += 64 + 40 * (cue.guards - 1);
-                SkillFrame(front ? veilFront : veilBack, 16, 12, i, center, 4.4f*r, .5f, .5f, 0, .95f);
+                SkillFrame(front ? veilFront : veilBack, 16, 12, i, center, 4.4f*r, .5f, .5f, 0, cue.guards > 0 ? .95f : .5f);
             }
         }
 
@@ -1453,7 +1582,9 @@ namespace Hyunja
                 double age = (state.tick - (image.until - 16)) * room.rules.tickMs + elapsed * 1000;
                 if (age < 0 || age >= 1650) continue;
                 int index = (image.hair * 6 + image.walkFrame) * 50 + (int)(age * .03);
-                SkillFrame(plumAfterimage, 50, 24, index, ScreenPoint(image.x, image.y), size, .5f, .5f, 0, 1, image.right);
+                float fade = Mathf.Lerp(1, .32f, Mathf.InverseLerp(800, 1050, (float)age));
+                SkillFrame(plumAfterimage, 50, 24, index, ScreenPoint(image.x, image.y), size, .5f, .5f, 0,
+                    fade * (compact ? .58f : 1), image.right);
             }
         }
 
@@ -1469,7 +1600,7 @@ namespace Hyunja
             {
                 float age = state.tick - cast.start + elapsed * 1000 / room.rules.tickMs;
                 if (age < 0 || age >= 60) continue;
-                float opacity = (compact ? .58f : 1) * Mathf.Min(1, (60-age)/6);
+                float opacity = SkillOpacity(cast.owner) * Mathf.Min(1, (60-age)/6);
                 if (front && cast.cuts != null) foreach (var cut in cast.cuts)
                 {
                     int i = Mathf.FloorToInt((age-1-3*cut.id) * room.rules.tickMs * .03f);
@@ -1488,7 +1619,7 @@ namespace Hyunja
                 int bloom = Mathf.FloorToInt(((age-12) * room.rules.tickMs - 30) * .03f);
                 if (cast.kind == "HU3Bloom" && bloom >= 0 && bloom < 72)
                     SkillFrame(skillPlumBlink, 20, 20, (front ? 328 : 256)+bloom,
-                        ArenaPoint(cast.x,cast.y)*zoom+offset, 176*ArenaScale*zoom, .5f, .5f, 0, opacity);
+                        ArenaPoint(cast.x,cast.y)*zoom+offset, 176*ArenaScale*zoom, .5f, .5f, 0, opacity*.52f);
             }
             GUI.EndGroup();
         }
@@ -1512,7 +1643,7 @@ namespace Hyunja
                 float angle = cue.angle + (i - (count-1)*.5f) * 8;
                 var midpoint = target - Direction(angle) * (length * .5f);
                 SkillFrame(skillPlumBlink, 20, 20, (int)(age * 30), midpoint,
-                    length * 176 / 146, .5f, .5f, angle + 10, opacity);
+                    length * 176 / 146, .5f, .5f, angle + 10, opacity * Mathf.Lerp(1, .28f, age/.2f));
             }
 
             static Vector2 Direction(float degrees) =>
@@ -1527,32 +1658,43 @@ namespace Hyunja
                     .5f, 1 - 32f/84, 0, opacity);
         }
 
-        void DrawSkills(bool crowded)
+        float SkillOpacity(int owner)
+        {
+            if (owner == feature?.id) return 1;
+            if (feature == null && owner == castId && motionTime - castStart < 1) return .95f;
+            if (!compact) return .88f;
+            return (state.cues?.Length ?? 0) > 8 ? .38f : .56f;
+        }
+
+        void DrawSkills()
         {
             float elapsed = (float)(Time.unscaledTimeAsDouble - receivedAt);
-            float opacity = crowded ? .46f : .88f;
             GUI.BeginGroup(new Rect(68, 215, 960, 600));
             foreach (var fan in fanTails)
             {
                 float t = (state.tick - fan.start) * room.rules.tickMs / 1000f + elapsed;
                 if (t >= 1.2f && t < 2)
-                    SkillFrame(skillFan, 8, 6, (int)(t * 24), ArenaPoint(fan.x, fan.y), 360 * ArenaScale, .5f, .68f, 0, opacity);
+                    SkillFrame(skillFan, 8, 6, (int)(t * 24), ArenaPoint(fan.x, fan.y), 360 * ArenaScale, .5f, .68f, 0,
+                        SkillOpacity(fan.owner) * Mathf.Lerp(.8f, .25f, (t-1.2f)/.8f));
             }
             foreach (var ink in inkSlashes)
             {
                 int index = state.tick - ink.start + (int)(elapsed * 1000 / room.rules.tickMs);
                 if (index < InkFrames)
-                    SkillFrame(skillInk, 8, 10, index, ArenaPoint(ink.x, ink.y), 162 * ArenaScale / .82f, .1f, .5f, ink.angle, opacity);
+                    SkillFrame(skillInk, 8, 10, index, ArenaPoint(ink.x, ink.y), 162 * ArenaScale / .82f, .1f, .5f, ink.angle,
+                        SkillOpacity(ink.owner) * Mathf.Lerp(1, .4f, Mathf.InverseLerp(9, 14, index)));
             }
             if (state.walls != null) foreach (var wall in state.walls)
             {
                 // Extend just the standing wall, preserving its nine-tick rise and collapse.
                 float age = state.tick - (wall.until - 80) + elapsed * 1000 / room.rules.tickMs;
                 int index = Mathf.FloorToInt(age < 9 ? age : age < 71 ? 9 + (age - 9) * 42 / 62 : age - 20);
-                SkillFrame(skillWall, 10, 6, index, ArenaPoint(wall.x, wall.y), 72 * ArenaScale / .29f, .5f, 1 - 32f/84, 0, opacity);
+                SkillFrame(skillWall, 10, 6, index, ArenaPoint(wall.x, wall.y), 72 * ArenaScale / .29f, .5f, 1 - 32f/84, 0,
+                    SkillOpacity(wall.owner));
             }
             if (state.cues != null) foreach (var cue in state.cues)
             {
+                float opacity = SkillOpacity(cue.owner);
                 float t = (state.tick - cue.start) * room.rules.tickMs / 1000f + elapsed;
                 var at = ArenaPoint(cue.x, cue.y);
                 var center = fighters.TryGetValue(cue.owner, out var owner) ? Position(owner) : at;
@@ -1564,7 +1706,7 @@ namespace Hyunja
                         break;
                     case "S13":
                         DrawShockwave(at, t - .3f, 86.4f, opacity);
-                        SkillFrame(lionRoar, 7, 5, (int)(t*30), at, 86.4f*ArenaScale*60/18.5f, .5f, .5f, 0, 1);
+                        SkillFrame(lionRoar, 7, 5, (int)(t*30), at, 86.4f*ArenaScale*60/18.5f, .5f, .5f, 0, opacity);
                         break;
                     case "wallImpact":
                         if ((int)(t*30) < 13) SkillFrame(wallImpact, 13, 3, ((int)cue.angle+1)*13+(int)(t*30),
@@ -1573,17 +1715,18 @@ namespace Hyunja
                     case "S11":
                         DrawShockwave(at, t, 36, opacity);
                         if (t < .9f) SkillFrame(wallPalm, 9, 9, ((int)cue.angle+1)*27+(int)(t*30),
-                            at, 128*ArenaScale, .5f, .5f, 0, 1);
+                            at, 128*ArenaScale, .5f, .5f, 0, Mathf.Lerp(1, .48f, t/.9f));
+                        if (cue.start > firstVisibleTick && t < .07f) Spark(at, 5, ContactLight);
                         break;
                     case "S15":
                         if ((int)(t*30) < 26) SkillFrame(step, 32, 30, cue.pose*53+(int)(t*30),
-                            at, 7.5f*bodyRadius/boardZoom, .5f, .5f, 0, 1, cue.right);
+                            at, 7.5f*bodyRadius/boardZoom, .5f, .5f, 0, opacity * Mathf.Lerp(1, .32f, t/.8f), cue.right);
                         break;
                     case "rebound":
                         if (state.tick - cue.start >= 5) DrawShockwave(at, t - .25f, 86.4f, opacity);
                         // The graph's 44-unit square contains a radius of 19. Freeze at release.
                         SkillFrame(rebound, 5, 4, (int)(t * 30), state.tick - cue.start < 5 ? center : at,
-                            86.4f * ArenaScale * 44 / 19, .5f, .5f, 0, 1);
+                            86.4f * ArenaScale * 44 / 19, .5f, .5f, 0, opacity);
                         break;
                     case "HU2":
                         if (fighters.TryGetValue(cue.target, out var target))
@@ -1602,19 +1745,21 @@ namespace Hyunja
                     case "SU2":
                     case "TU2":
                         bool gold = cue.kind == "SU2";
-                        int radius = crowded ? 10 : 19;
+                        float radius = bodyRadius / boardZoom;
                         if (owner != null && owner.hp > 0 && t < (gold ? 6 : 3))
                             SkillFrame(gold ? skillGold : skillMint, 12, gold ? 8 : 4, (int)(t * 16),
-                                center + Vector2.up * radius, radius * 4, .5f, 53f/60, 0, .95f);
+                                center + Vector2.up * radius, radius * 4, .5f, 53f/60, 0, opacity * Mathf.Lerp(1, .68f, t/.35f));
                         break;
                     case "TU1":
                         if (t < 1.2f) SkillFrame(skillFan, 8, 6, (int)(t * 24), center, 360 * ArenaScale, .5f, .68f, 0, opacity);
                         break;
                     case "TU3":
-                        if (t < .6f) SkillFrame(skillRain, 8, 8, (int)(t * 25), center, 360 * ArenaScale, .5f, .68f, 0, opacity);
+                        if (t < .6f) SkillFrame(skillRain, 8, 8, (int)(t * 25), center, 360 * ArenaScale, .5f, .68f, 0,
+                            opacity * Mathf.Lerp(.52f, .9f, t/.6f));
                         break;
                     case "TU3Burst":
-                        if (t < 1.95f) SkillFrame(skillRain, 8, 8, 15 + (int)(t * 24), at, 360 * ArenaScale, .5f, .68f, 0, opacity);
+                        if (t < 1.95f) SkillFrame(skillRain, 8, 8, 15 + (int)(t * 24), at, 360 * ArenaScale, .5f, .68f, 0,
+                            opacity * Mathf.Lerp(1, .43f, Mathf.InverseLerp(.07f, .32f, t)));
                         break;
                 }
             }
@@ -1645,7 +1790,8 @@ namespace Hyunja
             float length = (swing.reach > 0 ? swing.reach : fist.reach) * progress * ArenaScale;
             float height = (swing.width > 0 ? swing.width : fist.width) * 128f / 90f * 600f / room.rules.height;
             GUIUtility.RotateAroundPivot(swing.angle + 180f, origin);
-            GUI.color = new Color(1f, 1f, 1f, crowded ? .75f : 1f);
+            float tail = Mathf.Lerp(1, .38f, Mathf.InverseLerp(fist.travel, fist.travel + fist.fade, age));
+            GUI.color = new Color(1f, 1f, 1f, tail * (crowded && swing.from != feature?.id ? .65f : 1));
             var uv = new Rect((index % 4 + 3f / 224f) / 4f, (3 - index / 4) / 4f, 219f / 896f, .25f);
             GUI.DrawTextureWithTexCoords(new Rect(origin.x - length, origin.y - height / 2, length, height), thrust, uv);
             GUI.color = Color.white;
@@ -1709,10 +1855,12 @@ namespace Hyunja
                 GUI.matrix = matrix;
                 GUI.color = Color.white;
             }
-            GUI.color = new Color(1f, 1f, 1f, crowded ? 0.58f : 1f);
             foreach (var slash in slashes)
             {
-                int index = (int)(BladeProgress(now - slash.start) * frames);
+                float age = (float)(now - slash.start);
+                float tail = Mathf.Lerp(1, .32f, Mathf.InverseLerp(.08f, (float)SlashSeconds, age));
+                GUI.color = new Color(1, 1, 1, tail * (slash.strong ? 1 : crowded ? .48f : .82f));
+                int index = (int)(BladeProgress(age) * frames);
                 if (index >= frames) continue;
                 size = (slash.reach > 0 ? slash.reach : room.rules.reach) * ArenaScale * cellToReach;
                 var center = ArenaPoint(slash.center.x, slash.center.y);
@@ -2126,8 +2274,16 @@ namespace Hyunja
             foreach (var wind in winds)
             {
                 int index = (int)((Time.unscaledTimeAsDouble - wind.start) * 30);
-                SkillFrame(wind.strong ? strongWind : poisonWind, 5, 3, index, ArenaPoint(wind.center.x, wind.center.y),
-                    wind.radius * scale * (44f / 14f), .5f, .5f, 0, windOpacity);
+                var at = ArenaPoint(wind.center.x, wind.center.y);
+                float alpha = windOpacity * Mathf.Lerp(1, .4f, Mathf.InverseLerp(7, 14, index));
+                SkillFrame(wind.strong ? strongWind : poisonWind, 5, 3, index, at,
+                    wind.radius * scale * (44f / 14f), .5f, .5f, 0, alpha);
+                if (wind.radius > fan.reach && index < 8)
+                {
+                    var rim = JadeWind;
+                    rim.a = alpha * .65f;
+                    Disc(at, wind.radius*scale, rim, 1.5f);
+                }
             }
             foreach (var p in state.players)
             {
@@ -2141,8 +2297,9 @@ namespace Hyunja
                     {
                         GUIUtility.RotateAroundPivot(p.aim, center);
                         float width = (p.width > 0 ? p.width : option.width) * scale;
-                        Box(center.x, center.y - width/2, reach, width, new Color(.85f,.32f,.05f,crowded ? .20f : .36f));
-                        Box(center.x, center.y - 1, reach, 2, new Color32(164, 62, 14, 255));
+                        Box(center.x, center.y - width/2, reach, width, new Color(1,.7f,.2f,crowded ? .12f : .22f));
+                        Box(center.x, center.y - width/2, reach, 1, Amber);
+                        Box(center.x, center.y + width/2 - 1, reach, 1, Amber);
                         GUI.matrix = groupMatrix;
                     }
                     break;
@@ -2310,8 +2467,8 @@ namespace Hyunja
         const int CrowdColumns = 960 / MarkerWidth, CrowdRows = 600 / MarkerHeight;
         readonly bool[] reserved = new bool[CrowdColumns * CrowdRows];
         readonly Dictionary<int, Vector2> markers = new();
-        float boardZoom = 1;
-        Vector2 boardOffset;
+        float boardZoom = 1, wideZoom = 1;
+        Vector2 boardOffset, wideOffset;
 
         bool following;
         Vector2 cameraCenter;
@@ -2334,26 +2491,102 @@ namespace Hyunja
             "TU1" => "만독귀원", "TU2" => "독무천리", "TU3" => "만천화우", _ => null
         };
 
+        // Only the server chooses a headline. Pair its owner and tick with a real result
+        // rather than inferring one from the headline, animation, or a simultaneous cast.
+        bool DecisivePoint(BattleState next, FeatureEvent story, out Vector2? contact)
+        {
+            contact = default;
+            foreach (var c in next.cues)
+                if (c.owner == story.id && c.start == story.tick && c.kind == "H07Parry" && c.guards == 0)
+                    return true;
+
+            bool burst = false;
+            foreach (var hit in next.feedback ?? Array.Empty<CombatFeedback>())
+            {
+                if (hit.owner != story.id || hit.tick != story.tick || hit.target == 0) continue;
+                if (hit.kind == "T06") contact = ArenaPoint(hit.x, hit.y);
+                if (hit.value <= 0) continue;
+                if (hit.kind is "HU1" or "HU2" or "HU3" or "SU1" or "S11" or "TU3" or "T04" or "T05")
+                {
+                    contact = ArenaPoint(hit.x, hit.y);
+                    return true;
+                }
+                if (hit.kind == "poison") burst = true;
+            }
+            return contact.HasValue && burst;
+        }
+
+        int lastFeatureSeq;
+        CloseUp shot;
+
+        sealed class CloseUp
+        {
+            public int owner;
+            public Vector2? contact;
+            public double start;
+            double? release;
+            float releaseWeight;
+
+            public float Weight(double now)
+            {
+                float t = (float)(now - start);
+                float weight = Mathf.SmoothStep(0, 1, Mathf.Min(t / .08f, (.45f - t) / .15f));
+                if (!release.HasValue) return weight;
+                float fade = Mathf.Clamp01(1 - (float)(now - release.Value) / .12f);
+                return Mathf.Min(weight, releaseWeight * fade);
+            }
+
+            public void Return(double now)
+            {
+                if (release.HasValue) return;
+                releaseWeight = Weight(now);
+                release = now;
+            }
+        }
+
         void UpdateBroadcast(BattleState next, double now)
         {
-            if (state?.phase != "battle" || next.tick <= state.tick) return;
-            if (next.phase == "finished")
+            var story = next.broadcast?.focus;
+            if (next.phase != "battle")
             {
-                if (state.alive == 2 && recorded >= 4 && now - lastCapture < .25)
-                    endingAt = now;
+                if (next.phase == "finished" && state?.phase == "battle" && state.alive == 2 &&
+                    recorded >= 4 && now - lastCapture < .25) endingAt = now;
+                feature = null;
+                shot = null;
+                castId = 0;
                 return;
             }
-            if (next.phase != "battle") return;
-            bool Fresh(int tick) => tick > state.tick && tick <= next.tick && next.tick - tick < 2;
-            var story = next.broadcast?.focus;
-            if (story == null || story.id == 0 || (next.alive == 2 && story.title != "기사회생"))
-                feature = null;
-            else if (Fresh(story.tick) && story.seq != feature?.seq)
+            if (state?.phase != "battle" || next.tick < state.tick)
             {
-                feature = story;
-                featureStart = now;
+                lastFeatureSeq = story?.seq ?? 0;
+                return;
             }
-            if (now - castStart < (next.alive > DetailLimit ? 4 : 1)) return;
+
+            bool Fresh(int tick) => tick > state.tick && tick <= next.tick && next.tick - tick < 2;
+            if (feature != null && (story?.seq != feature.seq || story.id != feature.id ||
+                story.tick != feature.tick || !fighters.TryGetValue(feature.id, out var actor) || actor.hp <= 0))
+            {
+                feature = null;
+                shot?.Return(now);
+            }
+            if (next.tick <= state.tick) return;
+            if (story != null && story.seq > lastFeatureSeq)
+            {
+                lastFeatureSeq = story.seq;
+                if (story.id != 0 && Fresh(story.tick) && fighters.TryGetValue(story.id, out var hero) && hero.hp > 0)
+                {
+                    bool decisive = DecisivePoint(next, story, out var contact);
+                    if (decisive || next.alive != 2 || story.title == "기사회생")
+                    {
+                        feature = story;
+                        featureStart = now;
+                        castId = 0;
+                        if (decisive && (shot == null || now - shot.start >= .45))
+                            shot = new CloseUp { owner = hero.id, start = now, contact = contact };
+                    }
+                }
+            }
+            if ((feature != null && now - featureStart < 2.1) || now - castStart < (next.alive > DetailLimit ? 4 : 1)) return;
             foreach (var cue in next.cues)
             {
                 if (!Fresh(cue.start) || !fighters.TryGetValue(cue.owner, out var p) || p.hp <= 0) continue;
@@ -2379,23 +2612,27 @@ namespace Hyunja
             if (state.phase != "battle") return;
             float age = (float)(Time.unscaledTimeAsDouble - castStart);
             float weight = FeatureWeight();
-            bool casting = castId != 0 && age < 1;
+            bool casting = weight <= 0 && castId != 0 && age < 1;
             if (!casting && weight <= 0) return;
             int id = casting ? castId : feature.id;
-            if (!fighters.TryGetValue(id, out var p) || (casting && p.hp <= 0)) return;
+            if (!fighters.TryGetValue(id, out var p) || p.hp <= 0) return;
             var point = new Vector2(68,215) + Position(p);
             if (dense && markers.TryGetValue(id, out var mark))
                 point = new Vector2(68,215) + (mark - new Vector2(68,215) - boardOffset) / boardZoom;
             if (casting) weight = Mathf.Clamp01(Mathf.Min(age/.12f,(1-age)/.34f));
-            Box(68,215,960,600,new Color(.02f,.03f,.10f,weight * (dense ? .25f : .46f)));
+            Box(68,215,960,600,new Color(.02f,.03f,.10f,weight * .2f));
             Color light = casting ? castColor : Gold;
-            light.a = weight * .09f;
+            light.a = weight * (casting ? .06f : .1f);
             for (int i = 1; i <= 4; i++) Disc(point, (18 + 20*i) / boardZoom, light);
         }
 
         void UpdateCamera(float dt)
         {
-            if (state.phase == "finished" && following) return;
+            if (state.phase == "finished" && following)
+            {
+                bodyRadius = Mathf.Clamp(Mathf.RoundToInt(16 * ArenaScale * boardZoom), 12, 40);
+                return;
+            }
             if (state.phase != "battle" || state.alive > DetailLimit || state.alive == 0)
             {
                 following = false;
@@ -2427,11 +2664,8 @@ namespace Hyunja
             float cap = state.alive <= 2 ? 3.6f : state.alive <= 4 ? 2.8f : state.alive <= 8 ? 2.1f : 1.6f;
             var half = new Vector2(407,238);
             var span = max - min;
-            float weight = FeatureWeight();
             var center = (min + max) / 2;
-            if (weight > 0 && fighters.TryGetValue(feature.id, out var featured))
-                center = Vector2.Lerp(center, Position(featured), .6f * weight);
-            float target = Mathf.Min(cap * (1 + .14f * weight) * 960 / 1150 / ArenaScale,
+            float target = Mathf.Min(cap * 960 / 1150 / ArenaScale,
                 Mathf.Min(2*half.x / Mathf.Max(1,span.x), 2*half.y / Mathf.Max(1,span.y)));
             // Ease inward, but immediately widen and constrain the pan to keep everyone visible.
             float blend = following ? 1 - Mathf.Exp(-dt / .165f) : 1;
@@ -2461,7 +2695,7 @@ namespace Hyunja
             }
         }
 
-        void LayoutCrowd()
+        void FrameCrowd()
         {
             var min = new Vector2(960,600);
             var max = Vector2.zero;
@@ -2476,14 +2710,28 @@ namespace Hyunja
                                                    534 / Mathf.Max(1,max.y-min.y)));
             var center = (min+max)/2;
             boardOffset = new Vector2(480,300) - center*boardZoom;
+        }
+
+        void LayoutCrowd(bool reframing)
+        {
             markerPaths.Clear();
             occupied.Clear();
             Array.Clear(reserved, 0, reserved.Length);
             int available = reserved.Length, remaining = state.alive;
-            foreach (var p in state.players)
+            Fighter hero = null;
+            if (shot != null) fighters.TryGetValue(shot.owner, out hero);
+            for (int index = hero == null ? 0 : -1; index < state.players.Length; index++)
             {
-                if (p.hp <= 0) continue;
-                var point = Project(ArenaPoint(p.x, p.y));
+                var p = index < 0 ? hero : state.players[index];
+                if (p.hp <= 0 || index >= 0 && p.id == hero?.id) continue;
+                var point = Project(boardZoom != wideZoom ? Position(p) : ArenaPoint(p.x, p.y));
+                // Test the real point before searching a free cell. Otherwise offscreen
+                // fighters would occupy visible cells along the edges throughout the shot.
+                if (reframing && boardZoom != wideZoom && (point.x < 0 || point.x >= 960 || point.y < 0 || point.y >= 600))
+                {
+                    remaining--;
+                    continue;
+                }
                 var rect = new Rect(point.x-17,point.y-17,MarkerWidth,MarkerHeight);
                 bool overlaps = false;
                 foreach (var other in occupied)
@@ -2522,7 +2770,7 @@ namespace Hyunja
                 remaining--;
                 occupied.Add(rect);
                 point += new Vector2(68,215);
-                markerPaths[p.id] = (markers.TryGetValue(p.id, out var from) ? from : point, point);
+                markerPaths[p.id] = (!reframing && markers.TryGetValue(p.id, out var from) ? from : point, point);
             }
             markers.Clear();
         }
@@ -2579,10 +2827,10 @@ namespace Hyunja
 
             bool crowded = compact;
             if (!transformed) lighting.DrawShadows();
-            DrawSkills(crowded);
+            DrawSkills();
             // Retain range boundaries without covering the arena in overlapping rings.
             bool denseSkills = crowded && (state.cues?.Length ?? 0) + (state.walls?.Length ?? 0) > 8;
-            var rangeColor = Gold;
+            var rangeColor = JadeWind;
             var wallColor = Gold;
             if (denseSkills)
             {
@@ -2596,14 +2844,17 @@ namespace Hyunja
                 if (cue.kind == "HU1")
                 {
                     GUIUtility.RotateAroundPivot(cue.angle, center);
-                    Box(center.x, center.y-21.6f*ArenaScale, 162*ArenaScale, 43.2f*ArenaScale, new Color(1,.7f,.2f,.4f));
+                    float half = 21.6f*ArenaScale;
+                    Box(center.x, center.y-half, 162*ArenaScale, 2*half, new Color(1,.5f,.3f,denseSkills ? .12f : .24f));
+                    Box(center.x, center.y-half, 162*ArenaScale, 1.5f, Coral);
+                    Box(center.x, center.y+half-1.5f, 162*ArenaScale, 1.5f, Coral);
                 }
                 else if (cue.kind is "TU1" or "TU2" or "TU3" or "HU3")
                 {
                     if (fighters.TryGetValue(cue.owner, out var caster))
                         center = new Vector2(68,215) + Position(caster);
                     float radius = cue.kind == "TU2" ? 172.8f : cue.kind == "HU3" ? 108 : 144;
-                    Disc(center,radius*ArenaScale,cue.kind == "HU3" ? Gold : rangeColor,2);
+                    Disc(center,radius*ArenaScale,cue.kind == "HU3" ? Coral : rangeColor,2);
                 }
                 GUI.matrix = saved;
             }
@@ -2611,23 +2862,24 @@ namespace Hyunja
                 Disc(ScreenPoint(w.x, w.y),72*ArenaScale,wallColor,3);
             DrawAfterimages(following ? bodyRadius/boardZoom : bodyRadius);
             DrawAttackAreas(crowded);
-            DrawHazards();
             DrawDust(following ? bodyRadius/boardZoom : bodyRadius);
             DrawSwings(crowded);
+            DrawHazards();
             if (transformed)
             {
                 GUI.EndGroup();
                 GUI.EndGroup();
                 GUI.matrix = boardMatrix;
-                if (dense) DrawCrowdLinks();
-                lighting.DrawShadows();
             }
-            // Body effects use projected screen coordinates. Clip them without applying zoom twice.
-            if (following)
+            // Clip projected layers too. In a close-up even packed effects can cross the HUD.
+            bool clipBodies = following || boardZoom != wideZoom;
+            if (clipBodies)
             {
-                GUI.BeginGroup(new Rect(68,215,960,600));
+                GUI.BeginGroup(ArenaRect);
                 GUI.BeginGroup(new Rect(-68,-215,1440,900));
             }
+            if (dense) DrawCrowdLinks();
+            if (transformed) lighting.DrawShadows();
             DrawForceCombos(dense, bodyRadius);
             DrawPlumBlinks(dense, false);
             DrawBodyEffects(dense, false);
@@ -2644,6 +2896,7 @@ namespace Hyunja
                 {
                     if (fighter.hp <= 0) continue;
                     var center = FighterPoint(fighter);
+                    if (!ArenaRect.Contains(center)) continue;
                     occupied.Add(new Rect(center.x-bodyRadius-5, center.y-bodyRadius-12, 2*bodyRadius+10, 2*bodyRadius+17));
                 }
             }
@@ -2659,12 +2912,13 @@ namespace Hyunja
                 if (hasAugment) augmented++;
                 if (blinking.Contains(p.id)) continue;
                 var point = FighterPoint(p);
+                if (!ArenaRect.Contains(point) && boardZoom != wideZoom) continue;
                 float x = point.x, y = point.y;
                 Color color = p.mode == "attack" ? Red : p.mode == "guard" ? Mint : Blue;
                 string mode = p.mode == "attack" ? "공격" : p.mode == "guard" ? "수비" : "회피";
                 if (dense)
                 {
-                    var mark = markers[p.id];
+                    if (!markers.TryGetValue(p.id, out var mark)) continue;
                     x = mark.x;
                     y = mark.y;
                 }
@@ -2680,7 +2934,8 @@ namespace Hyunja
                     // Match the shader's head-to-floor offset and the web client's fall.
                     float drop = age < 2 ? 0 : age == 2 ? .36f : 1;
                     float anchor = Mathf.Lerp(y-r-BodyEffectGap(p), y+r-100*9.6f/50, drop);
-                    SkillFrame(strongPoisonSheet, 16, 5, index, new Vector2(x,anchor), 100, .5f, .5f, 0, 1);
+                    SkillFrame(strongPoisonSheet, 16, 5, index, new Vector2(x,anchor), 100, .5f, .5f, 0,
+                        burst && dense && p.id != feature?.id ? .68f : 1);
                 }
                 else if (p.hp > 0 && p.poisonStage > 0)
                 {
@@ -2713,7 +2968,7 @@ namespace Hyunja
                 else
                     FighterLabel(p, x, y, mode, color);
             }
-            if (following)
+            if (clipBodies)
             {
                 GUI.EndGroup();
                 GUI.EndGroup();
@@ -2730,8 +2985,8 @@ namespace Hyunja
             Label(420, 162, 280, heading, 17, Gold, TextAnchor.MiddleCenter);
             if (state.phase == "battle")
             {
-                if (FeatureWeight() > 0 && fighters.TryGetValue(feature.id, out var hero))
-                    Label(68, 814, 960, $"{hero.nickname}   {feature.title}   {feature.detail}", 18, Gold, TextAnchor.MiddleCenter);
+                if (FeatureWeight() > 0 && fighters.TryGetValue(feature.id, out var hero) && hero.hp > 0)
+                    Label(68, 814, 960, $"{hero.nickname}   ·   {feature.title}", 18, Gold, TextAnchor.MiddleCenter);
                 else if (castId != 0 && Time.unscaledTimeAsDouble - castStart < 1 &&
                          fighters.TryGetValue(castId, out var caster) && caster.hp > 0)
                     Label(68, 814, 960, $"{caster.nickname}   ·   {castTitle}", 18, castColor, TextAnchor.MiddleCenter);

@@ -24,7 +24,9 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
   const time=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
   let lens, tracking=false, duelIds=[], leader, focus, defender, end=false;
   let film=[], playback, tickMs, maxHp, lastKey, lastStory, currentStage;
-  let intensity=0, featureStart=0, featureSeq, featureId;
+  let intensity=0, featureStart=0, featureSeq, featureId, shot, duelStory=false;
+  const tint={hwasan:'#ffac82',shaolin:'#ffda80',tang:'#67f3c0'};
+  let featureTint;
   const panels=[el('duel').firstElementChild,el('duel').lastElementChild];
   for (const panel of panels) {
     // Only fixed markup here. Player names and victory lines always use textContent.
@@ -77,7 +79,8 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     film=[];
     end=tracking=false;
     intensity=0;
-    featureId=featureSeq=undefined;
+    featureId=featureSeq=shot=undefined;
+    duelStory=false;
     delete wall.dataset.act;
     map.style.removeProperty('transform-origin');
     lens=lastKey=lastStory=currentStage=leader=focus=defender=null;
@@ -132,22 +135,97 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const at=amount && points.get(featureId);
     if (!intensity && !at) return;
     const x=at ? at.x : w/2, y=at ? at.y : h/2;
-    const range=Math.max(w,h);
-    const light=ctx.createRadialGradient(x,y,0,x,y,range*.62);
-    light.addColorStop(0,at ? '#ffcc7638' : 'transparent');
-    light.addColorStop(.32,'#0d13305c');
+    const peak=at && shot?.id===featureId ? strength(now) : 0;
+    const range=Math.max(w,h)*(.62-.23*peak);
+    const light=ctx.createRadialGradient(x,y,0,x,y,range);
+    light.addColorStop(0,at ? featureTint+'70' : 'transparent');
+    light.addColorStop(.21,'#0d13301a');
+    light.addColorStop(.52,'#0d13308c');
     light.addColorStop(1,'#040714eb');
     ctx.save();
-    ctx.globalAlpha=Math.min(.88,intensity+(at ? amount*.55 : 0));
+    ctx.globalAlpha=Math.min(.88,intensity+(at ? amount*.46+peak*.31 : 0));
     ctx.fillStyle=light;
     ctx.fillRect(0,0,w,h);
+    // Taper the outer ink strokes towards the subject. Leave the inner
+    // third clear for the attack, and draw every hazard and label above it.
+    if (peak>0) {
+      ctx.translate(Math.round(x),Math.round(y));
+      const reach=Math.max(w,h);
+      for(let i=0;i<28;i++){
+        const angle=(i+.45+(i%3)*.11)*Math.PI/14;
+        const dx=Math.cos(angle),dy=Math.sin(angle);
+        const end=reach*(.31+.045*(i%5)-.15*peak);
+        const thickness=reach*(i%4 ? .009 : .007);
+        ctx.globalAlpha=peak*(i%4 ? .36 : .32);
+        ctx.fillStyle=i%4 ? '#081427' : featureTint;
+        ctx.beginPath();
+        ctx.moveTo(dx*end,dy*end);
+        ctx.lineTo(dx*reach,dy*reach);
+        ctx.lineTo(dx*reach-dy*thickness,dy*reach+dx*thickness);
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
   function prominence(now) {
     if (!featureId || end || reduced.matches) return 0;
     const age=now-featureStart;
+    if (duelStory) return Math.max(0,Math.min(1,age/65,(450-age)/150));
     return Math.max(0,Math.min(1,age/260,(2100-age)/550));
+  }
+
+  // A headline names the protagonist. Only the matching combat record can
+  // authorize a cut. A cast, a kill count or a translated title cannot.
+  const decisive = new Set(['HU1','HU2','HU3','SU1','S11','TU3','T04','T05']);
+  function contact(state, event) {
+    const {id, tick} = event;
+    if (state.cues?.some(c=>c.owner===id && c.start===tick && c.kind==='H07Parry' && c.guards===0))
+      return {id};
+    let burst, transfer;
+    for (const hit of state.feedback || []) {
+      if (hit.owner!==id || hit.tick!==tick || !hit.target) continue;
+      if (hit.kind==='T06') transfer=hit;
+      if (hit.value<=0) continue;
+      if (decisive.has(hit.kind)) return {id,x:hit.x,y:hit.y};
+      if (hit.kind==='poison') burst=hit;
+    }
+    if (burst && transfer) return {id,x:transfer.x,y:transfer.y};
+  }
+
+  function strength(now) {
+    if (!shot) return 0;
+    const age=now-shot.start;
+    const t=Math.max(0,Math.min(1,age/80,(450-age)/150));
+    const weight=t*t*(3-2*t);
+    return shot.release==null ? weight :
+      Math.min(weight,shot.weight*Math.max(0,1-(now-shot.release)/120));
+  }
+
+  // Blend over the live overview, never over the previous close-up. The
+  // ordinary camera keeps tracking survivors throughout the 450 ms cut.
+  function compose(view,world,w,h,top,now,rules,floorHeight) {
+    if (!shot) return view;
+    const amount=strength(now);
+    if (reduced.matches || end || !world.has(shot.id) || (!amount && now>shot.start)) {
+      shot=null;
+      return view;
+    }
+    const actor=world.get(shot.id);
+    const peak=view.scale*(lens ? 1.45 : 2.3);
+    const midY=(h+top-46)/2;
+    const drift=(value,center,room)=>Math.max(-room,Math.min(room,((value??center)-center)*.3*peak));
+    const dx=drift(shot.x,actor.x,w*.21);
+    const dy=drift(shot.y,actor.y,Math.max(0,(h-top-46)*.21));
+    const mix=(a,b)=>a+(b-a)*amount;
+    // Near an outer railing, place the fighter off centre rather than
+    // bringing the empty space outside the arena into the shot.
+    const cover=(offset,length,lo,hi)=>length>=hi-lo ?
+      Math.max(hi-length,Math.min(lo,offset)) : (lo+hi-length)/2;
+    const x=cover(w/2-dx-actor.x*peak,rules.width*peak,0,w);
+    const inset=(rules.height-floorHeight)*peak/2;
+    const y=cover(midY-dy-actor.y*peak+inset,floorHeight*peak,top,h-46)-inset;
+    return {scale:mix(view.scale,peak),ox:mix(view.ox,x),oy:mix(view.oy,y),amount,id:shot.id};
   }
 
   function camera(living,world,hazards,w,h,top,now){
@@ -163,7 +241,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     }
     const l=Math.min(...xs),r=Math.max(...xs),u=Math.min(...ys),d=Math.max(...ys);
     const cap=living.length<=2?3.6:living.length<=4?2.8:living.length<=8?2.1:1.6;
-    const amount=prominence(now);
+    const amount=mobile ? prominence(now) : 0;
     const at=amount && world.get(featureId);
     const width=Math.max(1,w-(mobile?84:146)), height=Math.max(1,h-top-(mobile?132:170));
     const zoom=cap*(mobile ? Math.min(.68,w/740) : w/1150);
@@ -178,7 +256,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const fit=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
     const scale=Math.min(target,follow(lens?.scale??target,target));
     const rx=width/scale/2,ry=height/scale/2;
-    // The shot can use only spare space. Keep every survivor and hazard in view.
+    // Always retain a fitted overview behind the optional public close-up.
     cx=fit(cx,r-rx,l+rx);
     cy=fit(cy,d-ry,u+ry);
     const x=fit(follow(lens?.x??cx,cx),r-rx,l+rx);
@@ -286,7 +364,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
       return byId.get(id) || {id,nickname:names[id],augment};
     });
     if (state.result) {
-      end=true;tracking=false;
+      end=true;tracking=false;shot=null;
       wall.classList.remove('live','preview','pair');
       el('duel').hidden=el('stage').hidden=el('headline').hidden=el('desk').hidden=true;
       text(el('onAir'),'경기 종료');
@@ -307,15 +385,31 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     intensity=live ? [0,.18,.33,.49,.65,.83][act] : 0;
     if (wall.dataset.act!==String(act)) wall.dataset.act=String(act);
     const event=data.focus;
-    if (!live || !event || !event.id || (n===2 && event.title!=='기사회생')) {
+    const now=performance.now();
+    if (!live || !prev || prev.phase!=='battle' || prev.tick>state.tick) {
+      featureId=featureSeq=shot=undefined;
+      duelStory=false;
+    }
+    const fresh=event?.id && (featureSeq==null || event.seq>featureSeq);
+    if (shot && shot.release==null && (fresh || !byId.get(shot.id)?.hp || !event)) {
+      shot.weight=strength(now);
+      shot.release=now;
+    }
+    if (!live || !event?.id || !byId.get(event.id)?.hp) {
       featureId=undefined;
-    } else if (event.seq!==featureSeq) {
+      duelStory=false;
+    }
+    if (live && fresh) {
       featureSeq=event.seq;
-      // The banner may still be visible after reconnect. Never replay the camera move.
-      if (prev?.phase==='battle' && event.tick>prev.tick && state.tick-event.tick<2) {
-        featureId=event.id;
-        featureStart=performance.now();
-      } else featureId=undefined;
+      const recent=prev?.phase==='battle' && event.tick>prev.tick &&
+        event.tick<=state.tick && state.tick-event.tick<2 && byId.get(event.id)?.hp;
+      const subject=!mobile && recent && contact(state,event);
+      duelStory=!!subject;
+      featureId=recent && (n!==2 || duelStory || event.title==='기사회생') ? event.id : undefined;
+      featureStart=now;
+      featureTint=tint[byId.get(event.id)?.augment] || '#ffcc76';
+      if (subject && !reduced.matches && (!shot || now-shot.start>=450))
+        shot={...subject,start:now};
     }
     wall.classList.toggle('live',live);
     wall.classList.toggle('preview',preview);
@@ -378,7 +472,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     }
     const headline=el('headline');
     const e=data.focus;
-    const banner=e && live && (!duel || e.title==='기사회생');
+    const banner=e && live && (!duel || duelStory || e.title==='기사회생');
     headline.hidden=!banner;
     if (banner) {
       text(headline,[(byId.get(e.id)?.nickname ?? state.nicknames?.[e.id]),e.title,e.detail].filter(Boolean).join('　'));
@@ -389,8 +483,9 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     }
     currentStage=stage;
   }
-  return {update,reset,record,mark,identify,camera,backdrop,disconnect:stop,
+  return {update,reset,record,mark,identify,camera,compose,backdrop,disconnect:stop,
     get finaleDelay(){return finaleDelay;},
-    get tracking(){return tracking;},get duel(){return !!duelIds.length && !end;},
+    get tracking(){return tracking || !!shot || prominence(performance.now())>0;},
+    get duel(){return !!duelIds.length && !end;},
     get lastLens(){return lens;}};
 };

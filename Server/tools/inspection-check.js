@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { serve } from '../src/server.js';
 import { peer } from './peer.js';
-import { Match } from '../src/match.js';
+import { Match, nearby } from '../src/match.js';
 import { cards } from '../src/cards.js';
 
 const browser = await chromium.launch({channel:process.env.BROWSER || 'chrome'});
@@ -21,7 +21,14 @@ try {
   wall.ws.send(JSON.stringify({type:'fill',key}));
   await wall.until(m=>m.bots===150);
   await wall.start();
-  await page.waitForFunction(()=>inspectPoints.length > 1);
+  // Tick zero is frozen, but the first packet still uses the bounded roster.
+  // Wait for the phone-sized view before recording any coordinates in its grid.
+  await page.waitForFunction(()=>inspectPoints.length > 1 &&
+    sentViewport?.width===canvas.clientWidth && sentViewport.height===canvas.clientHeight);
+  const {watching,viewport} = await page.evaluate(()=>({watching:frame.watching,viewport:sentViewport}));
+  const ids = nearby(match.snapshot(),{watching},false,true,viewport).players.map(p=>p.id);
+  await page.waitForFunction(ids=>frame.players.length===ids.length &&
+    frame.players.every((p,i)=>p.id===ids[i]),ids);
   const {id,focus,x,y} = await page.evaluate(()=>{
     const point = inspectPoints.find(p=>p.player.id!==frame.watching);
     const rect = canvas.getBoundingClientRect();
@@ -50,7 +57,10 @@ try {
   await page.tap('#inspectClose');
   await page.evaluate(()=>showInspection({seq:inspectionSeq,cards:[]}));
   assert.ok(await page.isHidden('#inspection'));
-  // Resume live combat and tap the tracked fighter while its neighbours move.
+  // Pin the subject for the moving tap. An automatic handoff resets the
+  // inspection even after a successful six-card reply. The taps above use auto.
+  await page.tap('#automatic');
+  await page.waitForFunction(id=>frame.manual && frame.watching===id,focus);
   delete match.step;
   await page.waitForFunction(()=>frame.tick>=5);
   await page.locator('#map').tap({position:await page.evaluate(()=>{
@@ -58,7 +68,7 @@ try {
     return {x,y};
   })});
   await page.waitForSelector('#inspectCards button:nth-child(6)');
-  assert.equal(await page.evaluate(()=>inspected===frame.watching),true);
+  assert.deepEqual(await page.evaluate(()=>[inspected,frame.watching]),[focus,focus]);
   await page.locator('#map').tap({position:{x:5,y:5}});
   assert.ok(await page.isHidden('#inspection'));
   assert.deepEqual(errors,[]);

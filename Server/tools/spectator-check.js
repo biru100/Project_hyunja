@@ -129,14 +129,16 @@ try {
   b.x=60;
   for(let i=0;i<10;i++) await next(2,'최후의 결투');
   assert.deepEqual(await page.locator('#duel>div b').allTextContents(),sides);
-  // Only the first result frame carries the last duel target. Capture it as the replay opens.
+  // showRecap clears frame before MutationObserver runs. Read the actual
+  // final frame synchronously when the recorder opens the automatic replay.
   const watching=await page.evaluate(()=>{
-    const observer=new MutationObserver(()=>{
+    const record=studio.record;
+    studio.record=state=>{
+      record(state);
       if ($('review').hidden) return;
-      window.openingTarget=frame.replayTarget;
-      observer.disconnect();
-    });
-    observer.observe($('review'),{attributes:true,attributeFilter:['hidden']});
+      window.openingTarget=state.replayTarget;
+      studio.record=record;
+    };
     return frame.watching;
   });
   assert.ok(watching);
