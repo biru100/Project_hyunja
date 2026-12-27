@@ -171,8 +171,13 @@ try {
   await capture(late,'spectator-result');
   await capture(wall,'result-wall');
   await capture(a,'result-phone');
+  await a.tap('#returnLobby');
+  await see(a,'#saveStatus','참가 확정');
+  assert.ok(await wall.isVisible('#next'));
   await wall.locator('#next').click();
-  await a.waitForURL(current=>current.href!==url);
+  await see(wall,'#joined','참가 확정 1명');
+  for (const phone of phones.slice(1)) await phone.tap('#returnLobby');
+  assert.ok(await late.isVisible('#returnLobby'));
   await wall.locator('#qr').waitFor({state:'visible'});
   const next = await decode(wall);
   assert.notEqual(next,url);

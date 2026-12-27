@@ -157,14 +157,17 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
   // It survives round changes independently of the QR and player sessions.
   const wallPath = roomNumber && adminCode && '/watch/' + randomBytes(24).toString('hex');
 
-  async function invite() {
-    const nextKey = randomBytes(12).toString('hex');
-    const nextPath = '/join/' + nextKey;
+  async function updateQr(nextPath) {
     if (!roomUrl || !qr) {
       const image = await QRCode.toBuffer(roomUrl || (portal ? portalUrl : origin + nextPath),
         {margin:4, scale:6, errorCorrectionLevel:'M'});
       qr = image.toString('base64');
     }
+  }
+
+  async function invite() {
+    const nextKey = randomBytes(12).toString('hex');
+    await updateQr('/join/' + nextKey);
     setRoundPath(nextKey);
   }
 
@@ -201,9 +204,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     phones = phoneSession({room,desk,connections});
   }
 
-  // Numbered rooms keep the same QR. Commit the result and open admission in
-  // one tick, even when all viewers have temporarily disconnected.
-  function finishHostedRound() {
+  // Open admission once, independently of when each viewer leaves the result.
+  function finishRound() {
     const final = snapshot();
     const records = new Map();
     const summary = desk.phone(final,match).summary;
@@ -220,31 +222,48 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         ws.close(4007,'Results');
       }
     }
-    previousRound = {path,records,result:final.result};
-    displayedResult = {...wallState(final),phase:'finished',roomNumber,acceptingNext:true};
+    previousRound = {key,path,records,result:final.result};
+    displayedResult = {...wallState(final),phase:'finished',roomNumber,acceptingNext:!!roomNumber};
     setRoundPath(randomBytes(12).toString('hex'));
     resetRoster(match.required);
     broadcast();
   }
 
-  async function nextRound(expectedKey, required = match.required, closing = false) {
-    if (rotating || standby || expectedKey !== key || (!match.result && !(closing && room.waiting))) return false;
+  async function returnToLobby(required = match.required) {
+    if (rotating || standby) return false;
+    if (match.result) finishRound();
+    if (!displayedResult) return false;
+    rotating = true;
+    try {
+      // Direct links have a new round key. Refresh displays only, preserving early arrivals.
+      if (!roomNumber) await updateQr(path);
+      if (disposed) return false;
+      displayedResult = undefined;
+      match.required = required;
+      match.fullRoster = required === RULES.capacity;
+      if (!roomNumber) refreshDisplays();
+      broadcast();
+      return true;
+    } finally {
+      rotating = false;
+    }
+  }
+
+  async function closeRoom() {
+    if (rotating || standby || !room.waiting) return false;
     rotating = true;
     try {
       await invite();
       if (disposed) return false;
-      if (closing) {
-        standby = true;
-        displayedResult = previousRound = undefined;
-        retired.clear();
-        lobbyId = randomBytes(12).toString('hex');
-      }
-      resetRoster(required);
+      standby = true;
+      displayedResult = previousRound = undefined;
+      retired.clear();
+      lobbyId = randomBytes(12).toString('hex');
+      resetRoster(match.required);
       announce(snapshot());
-      // A new socket also renews the Unity welcome/QR. Old inputs lose ownership first.
       for (const ws of sockets.clients) {
-        if (closing && (ws.member || ws.remoteWall)) ws.close(4005, 'Room closed');
-        else ws.close(ws.member ? 4003 : 4004, 'New round');
+        if (ws.member || ws.remoteWall) ws.close(4005, 'Room closed');
+        else ws.close(4004, 'New round');
       }
       return true;
     } finally {
@@ -281,17 +300,13 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       const started = action === 'startWithBots' ? room.startWithBots(now,target) : room.start(now);
       if (!started) return null;
       broadcast();
-    } else if (action === 'next' && roomNumber) {
-      if (!displayedResult) return null;
-      displayedResult = undefined;
-      match.required = required;
-      match.fullRoster = required === RULES.capacity;
-      broadcast();
-    } else if (action === 'next' || action === 'close') {
-      if (!await nextRound(key,required,action === 'close')) return null;
+    } else if (action === 'next') {
+      if (!await returnToLobby(required)) return null;
+    } else if (action === 'close') {
+      if (!await closeRoom()) return null;
     }
     return {...hostStatus(adminRound,snapshot(),admission),seats:seats(),
-      ...(displayedResult ? {showingResult:true} : {}),
+      ...(displayedResult ? {showingResult:true,winner:displayedResult.result.nickname || ''} : {}),
       ...(roomNumber && !standby ? {roomNumber,roomUrl,qr,wallUrl:origin + wallPath} : {})};
   }
 
@@ -308,14 +323,18 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       wsOrigin + "; frame-ancestors " + (remoteWall ? parent : "'none'") + "; base-uri 'none'; object-src 'none'");
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost) {
+      // Recaps live in tab history and never reserve a seat.
+      if (req.url === '/result')
+        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get('/phone')[0]);
+      if (!multi && !standby && req.url === '/room/' + lobbyId)
+        return res.writeHead(302,{Location:path}).end();
+    }
     if (!screen && qr && adminCode && req.headers.host === expectedHost) {
       if (req.url === '/host-ready' && req.method === 'GET')
         return res.writeHead(200,{'Content-Type':'text/plain'}).end('ready');
       if (req.url === '/host' || req.url === '/host-session')
         return host(req,res).catch(() => res.writeHead(500).end());
-      // This page contains no result data. It restores the tab's history entry.
-      if (multi && req.url === '/result' && req.method === 'GET')
-        return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(pages.get('/phone')[0]);
       if (standby && !(multi && pages.has(req.url))) return res.writeHead(404).end('Waiting for the host.');
     }
     if (!screen && qr && req.method === 'GET' && req.headers.host === expectedHost && retired.has(req.url)) {
@@ -405,7 +424,8 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
           ws.reactions = reactions;
           screens++;
           ws.once('close', () => { screens--; });
-          send(ws, {type:'welcome', key:adminCode ? undefined : key, qr, url:roomUrl || origin + path, roomNumber, rules:RULES, allowBots,
+          const displayKey = displayedResult ? previousRound.key : key;
+          send(ws, {type:'welcome', key:adminCode ? undefined : displayKey, qr, url:roomUrl || origin + path, roomNumber, rules:RULES, allowBots,
             botCards:allowBots ? cards.map(({id,name,sect,round}) => ({id,name,sect,round})) : undefined});
           send(ws, wallState(snapshot()));
           ws.on('message', (data, binary) => {
@@ -423,6 +443,11 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
               return;
             }
             if (adminCode) return; // Hosted displays cannot control the match.
+            if (displayedResult) {
+              if (message?.type === 'next' && message.key === previousRound.key)
+                returnToLobby().catch(error => console.error('로비 복귀 실패', error.message));
+              return;
+            }
             if (message?.type === 'fill' && allowBots && message.key === key && !rotating) {
               room.fillWithBots();
             }
@@ -431,9 +456,6 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
             }
             if (message?.type === 'start' && message.key === key && !rotating) {
               if (room.start(performance.now(), allowBots ? message.botPlan : undefined)) broadcast();
-            }
-            if (message?.type === 'next') {
-              nextRound(message.key).catch(error => console.error('새 경기 준비 실패', error.message));
             }
           });
           return;
@@ -507,7 +529,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
         const placing = room.zoneEnd !== null;
         room.step(due);
         desk.observe(match);
-        if (roomNumber && match.result) finishHostedRound();
+        if (match.result) finishRound();
         // Publish the exact starting sites before any catch-up movement.
         if (placing && room.zoneEnd === null) {
           broadcast();
@@ -533,7 +555,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       get lobbyId() { return lobbyId; },
       get idle() { return !connections.size && !(displayedResult && screens) && (room.waiting || !!match.result); },
       accepts(route) { return path === route || wallPath === route || retired.has(route); },
-      restart:() => nextRound(key), reconnectTunnel, close};
+      restart:() => returnToLobby(), reconnectTunnel, close};
   } catch (error) {
     close();
     throw error;

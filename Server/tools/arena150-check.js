@@ -254,7 +254,7 @@ async function run(game,browser) {
     assert.equal(end.result.victoryLine,'승리 '+end.result.winner);
   }
   const records=await Promise.all(users.map(async u=>{
-    const view=await u.client.until(m=>m.phase==='finished');
+    const view=u.client.state?.result ? u.client.state : await u.client.until(m=>m.phase==='finished');
     assert.deepEqual(view.result,end.result);
     assert.equal(view.tick,end.tick);
     assert.equal(view.watching,0);
@@ -262,9 +262,9 @@ async function run(game,browser) {
   }));
   for (const tab of [display,a,b]) {
     await tab.locator('#winner').waitFor({state:'visible'});
-    const final=await tab.evaluate(()=>({record:frame.record,result:frame.result,tick:frame.tick}));
+    const final=await tab.evaluate(()=>frame ? {result:frame.result,tick:frame.tick} : history.state);
     assert.deepEqual(final.result,end.result);
-    assert.equal(final.tick,end.tick);
+    if (tab===display) assert.equal(final.tick,end.tick);
     if (end.result.winner) assert.ok((await tab.locator('#quote').textContent()).includes(end.result.victoryLine));
     if(tab!==display) records.push(final.record);
   }
@@ -278,7 +278,11 @@ async function run(game,browser) {
   if (!spectatorRun) assert.ok(rocks.size && weapons.size && environment>0,JSON.stringify(hazards));
   await capture(display,'result');
   await capture(a,'record');
+  await a.click('#returnLobby');
+  await a.waitForSelector('#saveStatus.saved:visible');
   await display.locator('#next').click();
+  await display.waitForFunction(()=>frame?.phase==='waiting' && frame.count===1);
+  await b.click('#returnLobby');
   await display.waitForFunction(()=>frame?.phase==='waiting' && frame.count===2 && frame.required===150);
   const next = await display.locator('#link').getAttribute('href');
   assert.notEqual(next,url);

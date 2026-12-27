@@ -258,7 +258,7 @@
 }
 
 .phone.result-visible #returnLobby:disabled { background:#553b2c; color:#ffe4ae; border-color:#aa8859; opacity:1; cursor:wait }
-.phone.result-visible #returnLobby:disabled::after { content:"진행자 시작 대기 중"; display:block; font-size:12px; font-weight:400 }
+.phone.result-visible #returnLobby:disabled::after { content:"로비 연결 중"; display:block; font-size:12px; font-weight:400 }
 .phone.result-visible #endWatch { order:-2 }
 
 .phone.live #watchHint { color:#ffe5aa }
