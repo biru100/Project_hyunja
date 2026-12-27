@@ -397,6 +397,18 @@ test('H15 freezes all 48 poses in four bytes even across the count escape',()=>{
   }
 });
 
+test('immunity and full blocks share the 13-byte hit row without changing HP or hazard kinds',()=>{
+  const state={tick:100,alive:2,players:[],swings:[],hits:[]};
+  const self={id:1};
+  const header=encodeFrame(state,self,RULES).byteLength;
+  const blocked={id:1,tick:99,from:65535,to:1,damage:0,hp:511};
+  state.hits=[blocked,{...blocked,id:2,tick:40,miss:true},{...blocked,id:3,tick:100,from:0,kind:'arrow',miss:true},
+    {...blocked,id:4,tick:100,damage:11,hp:500}];
+  const bytes=encodeFrame(state,self,RULES);
+  assert.equal(bytes.byteLength,header+13*state.hits.length);
+  assert.deepEqual(decodeFrame(bytes,RULES,{},{}).hits,state.hits);
+});
+
 test('phone feedback keeps all 64 kinds, both ticks and full ID ranges in nine bytes per event', () => {
   const kinds = [...cards.map(c=>c.id),'hit','kill','stack','poison','guard','charge','mark','counter','heal','evade'];
   assert.equal(new Set(kinds).size,64);

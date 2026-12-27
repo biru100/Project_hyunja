@@ -163,7 +163,7 @@ export function releaseCounter(p,list,hits,cues){
 }
 const isolatedBurst={T04:90,T05:56,T06:84};
 function poison(p,q,n,hits){
-  if(immune(q)){note(q,'T14');return;}
+  if(immune(q)){note(q,'T14');note(p,'evade',q);return;}
   const count=(p.poison.get(q)?.count||0)+n;
   const enhanced=has(p,'T04');
   const until=p.now+(has(p,'T10')?44:30);
@@ -250,6 +250,7 @@ function cast(p,c,list,hits,game){
       after(p,8,(live,rows)=>{
         swordPose(p,a);
         const victims=strip(live,p,c,a,4.5,1.2).sort((x,y)=>dist(c,y)-dist(c,x));
+        if(q?.hp&&!victims.includes(q))note(p,'evade',q);
         const last=victims[0];
         for(const v of victims){contact(rows,p,v,24,'HU1');shove(v,last.x,last.y);}
         Object.assign(p,end(c,a,4.5));
@@ -547,6 +548,8 @@ export function punch(p,list,hits){
   const t=p.now,a=Math.atan2(p.punch.y,p.punch.x);
   const origin={x:p.x,y:p.y},r=length(p),w=width(p);
   const targets=strip(list,p,origin,a,r,w);
+  const aim=p.punch.target;
+  if(aim?.hp&&!targets.includes(aim))note(p,'evade',aim);
   const fury=p.fury>t;
   const started=p.punch.started??t;
   p.punchSize={w:w*36,r:r*36};p.swing={...origin,angle:a*180/Math.PI,from:p.id,tick:t,thrust:true};
@@ -590,7 +593,11 @@ export function punch(p,list,hits){
 export function damage(hit,list,cues){
   const [source,p,n,kind,,type]=hit,t=p.now;
   if(kind==='rock'||type==='zone')return n;
-  if(immune(p)||p.invulnerable>t){note(p,immune(p)?'T14':'evade');return 0;}
+  if(immune(p)||p.invulnerable>t){
+    hit.miss=true;
+    note(p,immune(p)?'T14':'evade');
+    return 0;
+  }
   const direct=source&&type!=='poison';
   if(direct&&p.parry>t&&p.blocks>0){
     p.blocks--;

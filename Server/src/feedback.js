@@ -5,7 +5,7 @@ export function note(p,kind,target=p,value=0,point=target) {
   // Multiple attacks can hit the same guard within 50 ms. Show the total
   // absorbed and the resulting charge once, keeping slots for other effects.
   if(kind==='guard'||kind==='S07'||kind==='charge'||kind==='evade'||kind==='T14'){
-    const prior=p.feedback.find(e=>e.kind===kind);
+    const prior=p.feedback.find(e=>e.kind===kind&&e.target===target.id);
     if(prior){
       prior.value=kind==='guard'||kind==='S07'?prior.value+value:value;
       return;

@@ -356,7 +356,9 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   }
   for (const h of hits) {
     view.setUint32(at, h.id);
-    view.setUint8(at + 4, tick - h.tick);
+    // History spans at most 60 ticks. Bit 7 marks immunity without changing HP
+    // or damage for older readers, which ignore it as an old zero-damage hit.
+    view.setUint8(at + 4, (tick - h.tick) | (h.miss ? 128 : 0));
     view.setUint16(at + 5, h.from);
     view.setUint16(at + 7, h.to);
     view.setUint16(at + 9, h.from ? h.damage : h.damage | hazardKinds.indexOf(h.kind) << 14);
@@ -686,8 +688,10 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
   for (let i = hitFlags & 1023; i > 0; i--, at += hitBytes) {
     const from = view.getUint16(at+5), raw = view.getUint16(at+9);
     const kind = from ? null : hazardKinds[raw>>14];
-    hits.push({id:view.getUint32(at), tick:tick - view.getUint8(at + 4), from,
+    const age = view.getUint8(at + 4);
+    hits.push({id:view.getUint32(at), tick:tick - (age & 127), from,
       to:view.getUint16(at + 7), damage:kind ? raw & 0x3fff : raw, hp:view.getUint16(at + 11),
+      ...(age & 128 && {miss:true}),
       ...(kind && {kind})});
   }
   for (let i = swingFlags & 0x1fff; i > 0; i--, at += swingBytes) {

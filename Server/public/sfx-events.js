@@ -162,7 +162,7 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
       else if (f.kind === 'counter') events.add('counter');
       else if (f.kind === 'guard') events.add('guard');
       else if (f.kind === 'S07') events.add('parry');
-      else if (f.kind === 'T14' || f.kind === 'evade') events.add('dodge');
+      else if (f.kind === 'T14' || (f.kind === 'evade' && f.owner === f.target)) events.add('dodge');
       else if (f.kind === 'T07' || f.kind === 'T13' || f.kind === 'T15') events.add('poison');
       else if (['heal','S10','T12','SU2'].includes(f.kind) && f.value > 0) events.add('heal');
       else if (damageKinds.has(f.kind) && f.value > 0 && f.target > 0 && f.target !== f.owner) {

@@ -82,6 +82,8 @@ namespace Hyunja
     {
         public string kind = "";
         public int id = 0, tick = 0, from = 0, to = 0, damage = 0, hp = 0;
+        public bool miss = false;
+        public string Result => damage > 0 ? $"−{damage}" : miss ? "MISS" : "BLOCK";
     }
 
     [Serializable] internal class CombatFeedback
@@ -576,7 +578,7 @@ namespace Hyunja
                 if (now - accents[i].start >= Lifetime(accents[i].accent)) accents.RemoveAt(i);
 
             for (int i = damageLabels.Count - 1; i >= 0; i--)
-                if (now - damageLabels[i].start >= .5) damageLabels.RemoveAt(i);
+                if (now - damageLabels[i].start >= DamageSeconds) damageLabels.RemoveAt(i);
 
             motionTime = now;
             connected = feed.Read(out string greeting, out string frame);
@@ -995,16 +997,38 @@ namespace Hyunja
 
         // Higher entries win when a crowd produces more contacts than can be read.
         // Keep numbers independent of the much shorter sparks and their display cap.
-        readonly List<(int target, Vector2 point, string label, Color color, int lane, double start)> damageLabels = new();
+        const double DamageSeconds = .75;
+        readonly List<(int target, Vector2 point, string label, Color color, int lane, double start, int tick, int size)> damageLabels = new();
+
+        void AddDamageLabel(int target, Vector2 point, string label, Color color, double now, int tick, int size = 19)
+        {
+            int lane = 0;
+            foreach (var prior in damageLabels)
+            {
+                if (prior.target != target) continue;
+                if (prior.tick == tick && prior.label == label && (label is "MISS" or "BLOCK")) return;
+                lane = (prior.lane + 1) % 4;
+            }
+            if (damageLabels.Count >= 32) damageLabels.RemoveAt(0);
+            damageLabels.Add((target, point, label, color, lane, now, tick, size));
+        }
+
         readonly Dictionary<(int tick, int owner, int target), (int loss, int logged, bool strong, bool poison, Vector2 point)> damageGroups = new();
 
         void CollectDamage(BattleState next, double now)
         {
             damageGroups.Clear();
+            foreach (var parry in next.cues)
+                if (parry.kind == "H07Parry" && parry.start > state.tick && parry.start >= next.tick - 1 &&
+                    parry.start <= next.tick && fighters.TryGetValue(parry.owner, out var defender))
+                    AddDamageLabel(parry.owner, ArenaPoint(defender.x, defender.y), "BLOCK", Blue, now, parry.start);
             foreach (var cue in next.feedback ?? Array.Empty<CombatFeedback>())
             {
                 if (cue.tick <= state.tick || cue.tick < next.tick - 1 || cue.tick > next.tick ||
-                    cue.target == 0 || cue.value <= 0) continue;
+                    cue.target == 0) continue;
+                if (cue.kind is "evade" or "T14")
+                    AddDamageLabel(cue.target, ArenaPoint(cue.x, cue.y), "MISS", Mint, now, cue.tick);
+                if (cue.value <= 0) continue;
                 if (cue.kind is not ("hit" or "H01" or "H03" or "H04" or "H06" or "H09" or "H10" or "H13" or "H14"
                     or "HU1" or "HU2" or "HU3" or "S04" or "S11" or "SU1"
                     or "poison" or "T04" or "T05" or "TU3")) continue;
@@ -1018,7 +1042,13 @@ namespace Hyunja
             }
             foreach (var hit in next.hits)
             {
-                if (hit.tick <= state.tick || hit.tick < next.tick - 1 || hit.tick > next.tick || hit.damage <= 0) continue;
+                if (hit.tick <= state.tick || hit.tick < next.tick - 1 || hit.tick > next.tick) continue;
+                if (hit.damage == 0)
+                {
+                    if (fighters.TryGetValue(hit.to, out var defended))
+                        AddDamageLabel(hit.to, ArenaPoint(defended.x, defended.y), hit.Result, hit.miss ? Mint : Blue, now, hit.tick);
+                    continue;
+                }
                 var key = (hit.tick, hit.from, hit.to);
                 damageGroups.TryGetValue(key, out var group);
                 if (group.loss == 0)
@@ -1033,14 +1063,10 @@ namespace Hyunja
             {
                 var group = pair.Value;
                 int amount = Math.Max(group.loss, group.logged);
-                if (!group.strong && amount < 20) continue;
-                int target = pair.Key.target;
-                int lane = 0;
-                foreach (var label in damageLabels)
-                    if (label.target == target) lane = (label.lane + 1) % 4;
-                if (damageLabels.Count >= 32) damageLabels.RemoveAt(0);
-                var color = group.poison ? new Color(.85f,.59f,1f) : Gold;
-                damageLabels.Add((target, group.point, $"−{amount}", color, lane, now));
+                bool big = group.strong || amount >= 20;
+                if (!big && next.alive > DetailLimit) continue;
+                var color = group.poison ? new Color(.85f,.59f,1f) : big ? Gold : Color.white;
+                AddDamageLabel(pair.Key.target, group.point, $"−{amount}", color, now, pair.Key.tick, big ? 22 : 18);
             }
         }
 
@@ -1049,16 +1075,19 @@ namespace Hyunja
             double now = Time.unscaledTimeAsDouble;
             foreach (var item in damageLabels)
             {
-                float t = Mathf.Clamp01((float)(now - item.start) * 2);
+                float t = Mathf.Clamp01((float)((now - item.start) / DamageSeconds));
                 var point = dense && markers.TryGetValue(item.target, out var marker) ? marker : new Vector2(68,215) + Project(item.point);
-                float x = Mathf.Clamp(point.x + (item.lane % 2 == 0 ? 24 : -24), 110, 986);
-                float y = Mathf.Clamp(point.y - 61 - 34*t*(2-t) - 22*(item.lane/2), 215, 767);
-                int size = Mathf.RoundToInt(19 + 8*Mathf.Max(0, 1-4*t));
-                float alpha = 1-t*t;
+                bool defended = item.label is "MISS" or "BLOCK";
+                float offset = defended ? 50 : 29;
+                float x = Mathf.Clamp(point.x + (item.lane % 2 == 0 ? offset : -offset), 129, 967);
+                float gap = 66 + 28*(item.lane/2);
+                float y = Mathf.Clamp(point.y + (point.y < 215 + gap + 34 ? gap : -gap) - 34*t*(2-t), 215, 767);
+                int size = Mathf.RoundToInt(item.size + 6*Mathf.Max(0, 1-5*t));
+                float alpha = Mathf.Clamp01((1-t)*2.5f);
                 var color = item.color;
                 color.a = alpha;
-                Label(x-39, y+2, 82, item.label, size, new Color(0,0,0,alpha), TextAnchor.MiddleCenter);
-                Label(x-41, y, 82, item.label, size, color, TextAnchor.MiddleCenter);
+                Label(x-59, y+2, 122, item.label, size, new Color(0,0,0,alpha), TextAnchor.MiddleCenter);
+                Label(x-61, y, 122, item.label, size, color, TextAnchor.MiddleCenter);
             }
         }
 
@@ -1066,7 +1095,7 @@ namespace Hyunja
 
         static double Lifetime(Accent accent) => accent switch
         {
-            Accent.Contact or Accent.Cut or Accent.Punch or Accent.Ultimate => .16,
+            Accent.Contact or Accent.Cut or Accent.Punch or Accent.Ultimate => .21,
             Accent.Kill => .42,
             _ => .28
         };
@@ -1182,7 +1211,7 @@ namespace Hyunja
                     case Accent.Ultimate:
                     case Accent.Kill:
                         bool end = accent == Accent.Kill;
-                        float length = (accent == Accent.Ultimate || cue.kind == "H04" ? 24 : 17) * (1 - .4f*t);
+                        float length = (accent == Accent.Ultimate || cue.kind == "H04" ? 27 : end ? 17 : 19) * (1 - .4f*t);
                         GUIUtility.RotateAroundPivot(end ? 45 : ((cue.tick/4 & 1) == 0 ? -32 : 32), center);
                         Box(center.x - length, center.y - 1, length*2, 2, color);
                         if (cue.kind == "H10") Box(center.x - length, center.y + 4, length*2, 2, color);
@@ -1195,7 +1224,7 @@ namespace Hyunja
                     case Accent.Punch:
                     case Accent.Contact:
                         bool burst = accent == Accent.Burst;
-                        float size = radius + Mathf.Min(cue.value/6f, 6);
+                        float size = 1.1f * (radius + Mathf.Min(cue.value/6f, 6));
                         Disc(center, size, color, cue.value >= 20 ? 3 : 2);
                         if (burst) Disc(center, size*.65f, color, 2);
                         break;
@@ -2722,7 +2751,7 @@ namespace Hyunja
                 int row = 708 + i*37;
                 Label(1098, row, 62, $"#{h.id}", 15, Color.white);
                 Label(1160, row, 94, $"{source} → {h.to}", 15, Color.white);
-                Label(1254, row, 46, $"−{h.damage}", 15, Color.white, TextAnchor.MiddleRight);
+                Label(1250, row, 50, h.Result, h.damage > 0 ? 15 : 13, Color.white, TextAnchor.MiddleRight);
                 Label(1300, row, 76, $"체력 {h.hp}", 15, Color.white, TextAnchor.MiddleRight);
             }
         }

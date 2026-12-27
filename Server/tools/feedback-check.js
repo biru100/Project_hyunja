@@ -67,17 +67,21 @@ try{
       ctx.drawImage=drawImage;
       now=200;
       update(after);
-      const repeated=capture(660);
+      const lingering=capture(660);
+      const repeated=capture(910);
       ctx.fillText=original;
       // Paint the same immutable frame pair again for the screenshot.
       now=0;frame=null;update(before);now=100;update(after);now=170;draw();
-      return {initial,repeated,crests};
+      return {initial,lingering,repeated,crests};
     },states);
     await page.screenshot({path:'../Logs/feedback/'+name+'.png'});
     assert.deepEqual(result.crests,states[1].players.filter(p=>p.poisonStage).map(p=>[p.poisonStage,!!p.poisonStrong,p.poisonAge??0]),name);
     for(const re of expected)assert.match(result.initial.join('|'),re,name+' '+JSON.stringify(result));
     if(absent)assert.doesNotMatch(result.initial.join('|'),absent,name);
-    assert.doesNotMatch(result.repeated.join('|'),/−[0-9]|폭발 임박|차력·잔향|추가타|오독 폭발/);
+    if(name==='block')assert.equal(result.initial.filter(v=>v==='흡수 12').length,1); // Status strip only.
+    const results=values=>values.filter(v=>/^(?:독 )?−[0-9]+$|^(MISS|BLOCK)$/.test(v));
+    assert.deepEqual(results(result.lingering),results(result.initial),name);
+    assert.doesNotMatch(result.repeated.join('|'),/−[0-9]|MISS|BLOCK|폭발 임박|차력·잔향|추가타|오독 폭발/);
     console.log(name,result.initial.join(' '));
   }
 
@@ -101,6 +105,25 @@ try{
   await sample('incoming-poison',frames,[/독 −21/]);
   state.feedback=[hit(1,1,'guard',12)];
   await sample('shield',frames,[/흡수 12/],/−[0-9]/);
+  const blocked={id:2,tick:8,from:2,to:1,damage:0,hp:300};
+  state.hits=[blocked,{...blocked,id:3}];
+  await sample('block',frames,[/BLOCK/],/BLOCK.*BLOCK|−[0-9]/);
+  state.feedback=[];
+  state.hits=[{...blocked,from:1,to:2,miss:true}];
+  await sample('miss',frames,[/MISS/],/BLOCK|−[0-9]/);
+  state.feedback=[hit(1,2,'evade',0)];
+  state.hits=[];
+  await sample('outside',frames,[/MISS/],/BLOCK|−[0-9]/);
+  state.feedback=[hit(1,1,'T14',0),hit(2,1,'evade',0)];
+  await sample('immune',frames,[/MISS/],/MISS.*MISS|BLOCK|−[0-9]/);
+  state.feedback=[hit(1,1,'guard',6)];
+  const me=state.players.find(p=>p.id===state.selfId);
+  me.impact=1;
+  await sample('clipped-shield',frames,[/BLOCK/],/−[0-9]/);
+  me.impact=0;
+  state.feedback=[];
+  state.cues=[{kind:'H07Parry',owner:me.id,start:8,guards:1,angle:0}];
+  await sample('clipped-parry',frames,[/BLOCK/],/−[0-9]/);
   // Exercise the same canvas renderer with the public screen's unfiltered events.
   const wall=await page.evaluate(()=>{
     const canvas=document.createElement('canvas');
@@ -111,7 +134,8 @@ try{
     const context=canvas.getContext('2d');
     const feedback=createBattleFeedback(context,true);
     const event=(target,kind,value)=>({owner:1,target,kind,value,tick:8,x:target*80,y:230});
-    const state={tick:8,players:[],feedback:[event(2,'hit',19),event(3,'hit',20),event(4,'SU1',6),
+    const state={tick:8,alive:150,players:[{id:6,x:460,y:230}],hits:[{tick:8,from:1,to:6,damage:0}],
+      feedback:[event(7,'evade',0),event(2,'hit',19),event(3,'hit',20),event(4,'SU1',6),
       event(5,'T04',35),event(1,'guard',27),event(0,'hit',149)]};
     feedback.collect(state,{tick:7},100,50);
     const output=[];
@@ -121,14 +145,17 @@ try{
       feedback.world(now,new Map(),null,0,0,1,16,null,true);
       return output.slice();
     }
-    const visible=draw(550);
-    feedback.collect(state,state,560,50);
-    const expired=draw(601);
+    const visible=draw(700);
+    feedback.collect(state,state,710,50);
+    const expired=draw(851);
+    feedback.collect({...state,alive:2,hits:[],feedback:[event(2,'hit',6)]},{tick:7},900,50);
+    const duel=draw(1000);
     canvas.remove();
-    return {visible,expired};
+    return {visible,expired,duel};
   });
-  assert.deepEqual(wall.visible,[['−20','#ffda80'],['−6','#ffda80'],['−35','#d89bff']]);
+  assert.deepEqual(wall.visible,[['MISS','#67f3c0'],['BLOCK','#99dfff'],['−20','#ffda80'],['−6','#ffda80'],['−35','#d89bff']]);
   assert.deepEqual(wall.expired,[]);
+  assert.deepEqual(wall.duel,[['−6','#ffffff']]);
   assert.deepEqual(errors,[]);
 } finally {
   await browser?.close();
