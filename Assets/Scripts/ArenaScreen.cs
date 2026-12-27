@@ -1648,15 +1648,33 @@ namespace Hyunja
             GUI.Label(new Rect(x, y, width, size + 14), value, text);
         }
 
+        static readonly Rect ArenaRect = new Rect(68, 215, 960, 600);
+
+        // The 1440-wide content is centered on a 1600-wide landscape with 80px gutters.
+        static Matrix4x4 ScreenTransform(int width, int height)
+        {
+            float scale = Mathf.Min(width / 1600f, height / 900f);
+            return Matrix4x4.TRS(new Vector3((width - 1440 * scale) / 2, (height - 900 * scale) / 2, 0),
+                Quaternion.identity, new Vector3(scale, scale, 1));
+        }
+
+        static Rect ReplayUV(int width, int height)
+        {
+            var transform = ScreenTransform(width, height);
+            var topLeft = transform.MultiplyPoint3x4(ArenaRect.min);
+            var bottomRight = transform.MultiplyPoint3x4(ArenaRect.max);
+            // IMGUI starts at the top left, texture coordinates at the bottom left.
+            return Rect.MinMaxRect(topLeft.x / width, 1 - bottomRight.y / height,
+                bottomRight.x / width, 1 - topLeft.y / height);
+        }
+
         void OnGUI()
         {
             if (Event.current.type != EventType.Repaint) return;
             text ??= new GUIStyle(GUI.skin.label) { font = font, fontStyle = FontStyle.Bold, richText = false };
             var saved = GUI.matrix;
             var previousColor = GUI.color;
-            float s = Mathf.Min(Screen.width / 1600f, Screen.height / 900f);
-            GUI.matrix = Matrix4x4.TRS(new Vector3((Screen.width - 1440*s)/2, (Screen.height - 900*s)/2, 0),
-                Quaternion.identity, new Vector3(s,s,1));
+            GUI.matrix = ScreenTransform(Screen.width, Screen.height);
             Box(-1440, -900, 4320, 2700, Navy);
             GUI.DrawTexture(new Rect(-80, 0, 1600, 900), landscape, ScaleMode.ScaleAndCrop);
             Box(-80, 0, 1600, 900, new Color32(255, 238, 201, 164));
@@ -1775,9 +1793,7 @@ namespace Hyunja
                 bool last = endingAt >= 0 && lastCapture < endingAt;
                 if (!last && (state.phase != "battle" || state.alive != 2 || now - lastCapture < .09)) continue;
                 int w = Screen.width, h = Screen.height;
-                float scale = Mathf.Min(w / 1440f, h / 900f);
-                var size = new Vector2(960*scale/w,600*scale/h);
-                var origin = new Vector2(.5f + (68-720)*scale/w,.5f + (450-815)*scale/h);
+                var uv = ReplayUV(w, h);
                 var screen = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
                 var previous = RenderTexture.active;
                 try
@@ -1785,7 +1801,7 @@ namespace Hyunja
                     ScreenCapture.CaptureScreenshotIntoRenderTexture(screen);
                     if (!duelFrames[writeIndex])
                         duelFrames[writeIndex] = new RenderTexture(800,500,0,RenderTextureFormat.ARGB32);
-                    Graphics.Blit(screen, duelFrames[writeIndex], size, origin);
+                    Graphics.Blit(screen, duelFrames[writeIndex], uv.size, uv.position);
                     lastCapture = captureTimes[writeIndex] = now;
                     writeIndex = (writeIndex+1) % duelFrames.Length;
                     recorded = Mathf.Min(recorded+1,duelFrames.Length);
@@ -1812,7 +1828,7 @@ namespace Hyunja
             int i = (writeIndex + duelFrames.Length - 1) % duelFrames.Length;
             for (int n=1; n<recorded && captureTimes[i]>at; n++)
                 i = (i+duelFrames.Length-1) % duelFrames.Length;
-            GUI.DrawTexture(new Rect(68,215,960,600),duelFrames[i]);
+            GUI.DrawTexture(ArenaRect, duelFrames[i]);
             Label(68,814,960,"마지막 일격   × 0.5",18,Gold,TextAnchor.MiddleCenter);
             return true;
         }
@@ -2170,7 +2186,7 @@ namespace Hyunja
             Box(44, 150, 1008, 700, Panel);
             Label(68, 162, 960, "휴대폰에서 시작 구역을 선택하세요", 22, Mint);
             GUI.color = new Color(.65f, .65f, .65f);
-            GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
+            GUI.DrawTexture(ArenaRect, background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
             var center = new Vector2(68 + 480, 215 + 308);
             var matrix = GUI.matrix;
@@ -2445,7 +2461,7 @@ namespace Hyunja
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
-            Box(68, 215, 960, 600, Navy);
+            Box(ArenaRect.x, ArenaRect.y, ArenaRect.width, ArenaRect.height, Navy);
             bool dense = state.phase == "battle" && state.alive > DetailLimit;
             var boardMatrix = GUI.matrix;
             bool transformed = dense || following;
@@ -2465,7 +2481,7 @@ namespace Hyunja
                 <= 2 => .41f, <= 4 => .5f, <= 8 => .58f, <= 16 => .65f, <= 50 => .73f, _ => .8f
             };
             GUI.color = new Color(1f, 1f, 1f, brightness);
-            GUI.DrawTexture(new Rect(68, 215, 960, 600), background, ScaleMode.ScaleToFit);
+            GUI.DrawTexture(ArenaRect, background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
             DrawSpotlight(dense);
 
