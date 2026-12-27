@@ -136,7 +136,8 @@ namespace Hyunja
         public int selecting = 0, picked = 0, remaining = 0, entering = 0, spectators = 0;
         public LobbyMember[] roster = Array.Empty<LobbyMember>();
         public string notice = "";
-        public bool canJoin = false;
+        public bool canJoin = false, standby = false, acceptingNext = false;
+        public string roomNumber = "";
         public string phase = "";
         public int[] density = Array.Empty<int>();
         public RoundResult result = null;
@@ -150,7 +151,7 @@ namespace Hyunja
         public Hazard[] hazards = Array.Empty<Hazard>();
     }
 
-    public sealed class ArenaScreen : MonoBehaviour
+    public sealed partial class ArenaScreen : MonoBehaviour
     {
         static readonly Color Navy = new Color32(11, 21, 39, 255);
         static readonly Color Panel = new Color32(21, 39, 65, 255);
@@ -165,8 +166,10 @@ namespace Hyunja
         static readonly Color Ink = new Color32(46, 37, 28, 255);
         static readonly Color Jade = new Color32(18, 84, 68, 255);
         static readonly Color Vermilion = new Color32(146, 49, 19, 255);
-        Texture2D logo, plumSeal, lotusSeal, leafSeal;
-        Texture2D landscape, lobbyPaper, invitePaper, resultPaper;
+        Texture2D plumSeal, lotusSeal, leafSeal;
+        Texture2D landscape, lobbyPaper, invitePaper, resultPaper, logo;
+        Texture2D scroll, titleScroll, medallion, moon, gate, dawn;
+        Texture2D hwasanArt, shaolinArt, tangArt;
 
         ArenaFeed feed;
         ArenaLighting lighting;
@@ -418,15 +421,26 @@ namespace Hyunja
         {
             previousRunInBackground = Application.runInBackground;
             Application.runInBackground = true;
-            logo = LoadSheet("UI_C01_Logo_Original_2x.png");
             plumSeal = LoadSheet("UI_S03_Emblem_Hwasan_2x.png");
             lotusSeal = LoadSheet("UI_S03_Emblem_Shaolin_2x.png");
             leafSeal = LoadSheet("UI_S03_Emblem_Tang_2x.png");
             landscape = LoadSheet("UI_C01_Landscape_Source_1x.png");
-            lobbyPaper = LoadSheet("UI_W01_Lobby_Default_1x.png");
             invitePaper = LoadSheet("UI_W03_Invite_Default_1x.png");
+            logo = LoadSheet("UI_C01_Logo_Original_2x.png");
+            lobbyPaper = LoadSheet("UI_W01_Lobby_Default_1x.png");
             resultPaper = LoadSheet("UI_R03_Result_Landscape_1x.png");
-            foreach (var sheet in new[] { logo, plumSeal, lotusSeal, leafSeal, landscape, lobbyPaper, invitePaper, resultPaper })
+            scroll = LoadSheet("UI_S01_Scroll_Landscape_2x.png");
+            titleScroll = LoadSheet("UI_S01_Scroll_Portrait_2x.png");
+            medallion = LoadSheet("UI_R04_Medallion_Gold_2x.png");
+            moon = LoadSheet("CinemaMoon.jpg");
+            gate = LoadSheet("CinemaGate.jpg");
+            dawn = LoadSheet("CinemaDawn.jpg");
+            hwasanArt = LoadSheet("CinemaHwasan.png");
+            shaolinArt = LoadSheet("CinemaShaolin.png");
+            tangArt = LoadSheet("CinemaTang.png");
+            foreach (var sheet in new[] { plumSeal, lotusSeal, leafSeal, landscape, invitePaper,
+                logo, lobbyPaper, resultPaper, scroll, titleScroll, medallion,
+                moon, gate, dawn, hwasanArt, shaolinArt, tangArt })
                 sheet.filterMode = FilterMode.Bilinear;
             background = LoadSheet("BG.png");
             background.filterMode = FilterMode.Bilinear;
@@ -489,14 +503,24 @@ namespace Hyunja
             feed = null;
             lighting?.Dispose();
             lighting = null;
-            if (logo) Destroy(logo);
             if (plumSeal) Destroy(plumSeal);
             if (lotusSeal) Destroy(lotusSeal);
             if (leafSeal) Destroy(leafSeal);
             if (landscape) Destroy(landscape);
-            if (lobbyPaper) Destroy(lobbyPaper);
             if (invitePaper) Destroy(invitePaper);
+            if (logo) Destroy(logo);
+            if (lobbyPaper) Destroy(lobbyPaper);
             if (resultPaper) Destroy(resultPaper);
+            if (scroll) Destroy(scroll);
+            if (titleScroll) Destroy(titleScroll);
+            if (medallion) Destroy(medallion);
+            if (moon) Destroy(moon);
+            if (gate) Destroy(gate);
+            if (dawn) Destroy(dawn);
+            if (hwasanArt) Destroy(hwasanArt);
+            if (shaolinArt) Destroy(shaolinArt);
+            if (tangArt) Destroy(tangArt);
+            chapter = null;
             if (background) Destroy(background);
             if (characters) Destroy(characters);
             if (attack) Destroy(attack);
@@ -1768,56 +1792,17 @@ namespace Hyunja
             var previousColor = GUI.color;
             GUI.matrix = ScreenTransform(Screen.width, Screen.height);
             Box(-1440, -900, 4320, 2700, Navy);
-            GUI.DrawTexture(new Rect(-80, 0, 1600, 900), landscape, ScaleMode.ScaleAndCrop);
-            Box(-80, 0, 1600, 900, new Color32(255, 238, 201, 164));
-            if (!connected || state == null || room == null)
+            bool online = connected && room != null && state != null;
+            if (online && (state.phase == "battle" || (state.phase == "finished" && endingAt >= 0)))
             {
-                Label(0, 390, 1440, "서버에 연결하는 중", 32, Vermilion, TextAnchor.MiddleCenter);
-                Label(0, 450, 1440, "개발 PC에서 전투 서버를 실행하세요.", 21, Ink, TextAnchor.MiddleCenter);
+                chapter = null;
+                GUI.DrawTexture(new Rect(-80, 0, 1600, 900), landscape, ScaleMode.ScaleAndCrop);
+                Box(-80, 0, 1600, 900, new Color32(255, 238, 201, 164));
+                DrawBattle();
             }
-            else if (state.phase == "waiting" || state.phase == "countdown") DrawLobby();
-            else if (state.phase == "zone") DrawZones();
-            else DrawBattle();
+            else DrawChapter(online ? state.phase : "connecting");
             GUI.color = previousColor;
             GUI.matrix = saved;
-        }
-
-        void DrawLobby()
-        {
-            GUI.DrawTexture(new Rect(44, 8, 304, 132), logo, ScaleMode.ScaleToFit);
-            bool counting = state.phase == "countdown";
-            string total = state.required > 2 ? $"{state.count} / {state.required}" : state.count.ToString();
-            Label(810, 63, 586, $"참가 확정  {total}명    ·    입력 중  {state.entering}명",
-                24, Jade, TextAnchor.MiddleRight);
-            GUI.DrawTexture(new Rect(44, 150, 1008, 700), lobbyPaper);
-            Label(80, 178, 930, counting ? $"문파 선택 마감 {state.remaining}초" : "참가자 명단",
-                36, counting ? Vermilion : Ink);
-            string hint = counting ? "신규 참가 마감  ·  문파와 외형을 확인하세요." :
-                !string.IsNullOrEmpty(state.notice) ? state.notice :
-                state.count < state.required ? $"참가자가 {state.required}명 이상 모이면 진행자가 시작할 수 있습니다." :
-                "모두 모이면 진행자가 PC 브라우저에서 게임 시작을 누릅니다.";
-            Label(82, 240, 920, hint, 19, Ink);
-            const int pageSize = 27;
-            int pages = Mathf.Max(1, (state.roster.Length + pageSize - 1) / pageSize);
-            int page = Mathf.FloorToInt(Time.unscaledTime / 4) % pages;
-            if (pages > 1) Label(850, 190, 160, $"{page + 1} / {pages}", 18, Ink, TextAnchor.MiddleRight);
-            if (state.roster.Length == 0)
-                Label(68, 475, 960, state.bots > 0 ? $"봇 {state.bots}명 준비 완료" : "아직 참가자가 없습니다", 23, Ink, TextAnchor.MiddleCenter);
-            for (int i = 0; i < pageSize && page * pageSize + i < state.roster.Length; i++)
-            {
-                var member = state.roster[page * pageSize + i];
-                int x = 80 + (i % 3) * 316;
-                int y = 302 + (i / 3) * 58;
-                Box(x, y, 302, 48, new Color32(255, 250, 234, 190));
-                Label(x + 14, y + 8, 274, member.nickname + (member.online ? "" : " · 자동"),
-                    16, member.online ? Ink : Vermilion);
-            }
-            DrawInvite();
-            GUI.DrawTexture(new Rect(1076, 652, 320, 198), lobbyPaper);
-            Label(1076, 700, 320, $"관전 {state.spectators}명", 22, Jade, TextAnchor.MiddleCenter);
-            Label(1076, 756, 320,
-                state.bots > 0 ? $"봇 {state.bots}명 포함" : counting ? "문파와 외형을 확인하세요" : "휴대폰에서 문파와 외형을 선택하세요",
-                17, Ink, TextAnchor.MiddleCenter);
         }
 
         void DrawInvite()
@@ -1846,14 +1831,6 @@ namespace Hyunja
                 16, Ink, TextAnchor.MiddleCenter);
             if (state.phase == "battle")
                 Label(1076, 575, 320, $"관전 {state.spectators}명", 16, Jade, TextAnchor.MiddleCenter);
-        }
-
-        void DrawLeader(float x, float y, string category, RoundLeader leader, string unit)
-        {
-            Box(x, y, 400, 56, Panel);
-            Label(x + 14, y + 12, 74, category, 17, Mint);
-            Label(x + 88, y + 12, 212, leader.nickname, 17, Color.white, TextAnchor.MiddleCenter);
-            Label(x + 300, y + 12, 86, $"{leader.value:N0}{unit}", 17, Gold, TextAnchor.MiddleRight);
         }
 
         // Keep only the last second of the duel, in GPU memory. Never rewind
@@ -1991,33 +1968,6 @@ namespace Hyunja
             }
             else if (seal) GUI.DrawTexture(new Rect(x - 14, y - 14, 28, 28), seal, ScaleMode.ScaleToFit);
             else Label(x - 20, y - 17, 40, symbol, 20, Ink, TextAnchor.MiddleCenter);
-        }
-
-        void DrawResult()
-        {
-            var result = state.result;
-            string title = result.winner == 0 ? "무승부" : $"{result.nickname} 우승";
-            bool hasKills = result.topKills?.value > 0;
-            bool hasDamage = result.topDamage?.value > 0;
-            bool hasLine = !string.IsNullOrEmpty(result.victoryLine);
-            float leadersY = hasLine ? 602 : 494;
-            var panel = new Rect(108, 312, 880, hasKills || hasDamage ? leadersY + 80 - 312 : 396);
-            GUI.DrawTexture(panel, resultPaper, ScaleMode.ScaleAndCrop);
-            Box(panel.x, panel.y, panel.width, panel.height, new Color32(255, 238, 201, 138));
-            Label(108, 342, 880, "최종 판정", 19, Jade, TextAnchor.MiddleCenter);
-            Label(108, 396, 880, title, 39, Vermilion, TextAnchor.MiddleCenter);
-            if (hasLine)
-            {
-                text.fontSize = 24;
-                text.normal.textColor = Ink;
-                text.wordWrap = true;
-                GUI.Label(new Rect(142, 460, 812, 122), "“" + result.victoryLine + "”", text);
-                text.wordWrap = false;
-            }
-            if (hasKills)
-                DrawLeader(hasDamage ? 134 : 348, leadersY, "최다 킬", result.topKills, "킬");
-            if (hasDamage)
-                DrawLeader(hasKills ? 562 : 348, leadersY, "최다 딜", result.topDamage, "");
         }
 
         // During a close fight, keep nameplates off the fighters and their impact flashes.
@@ -2265,45 +2215,6 @@ namespace Hyunja
             return false;
         }
 
-        static readonly string[] ZoneLevels = { "비어 있음", "여유", "보통", "혼잡" };
-        static readonly Color[] ZoneColors = { Blue, Mint, Gold, Red };
-        static readonly Vector2[] ZoneLabels = {
-            new Vector2(480,180), new Vector2(680,241), new Vector2(680,375),
-            new Vector2(480,436), new Vector2(280,375), new Vector2(280,241)
-        };
-
-        void DrawZones()
-        {
-            Label(875, 63, 520, $"구역 선택  ·  {state.remaining}초", 29, Vermilion, TextAnchor.MiddleRight);
-            Box(44, 150, 1008, 700, Panel);
-            Label(68, 162, 960, "휴대폰에서 시작 구역을 선택하세요", 22, Mint);
-            GUI.color = new Color(.65f, .65f, .65f);
-            GUI.DrawTexture(ArenaRect, background, ScaleMode.ScaleToFit);
-            GUI.color = Color.white;
-            var center = new Vector2(68 + 480, 215 + 308);
-            var matrix = GUI.matrix;
-            Box(center.x - 386, center.y - 1, 769, 2, Gold);
-            float angle = Mathf.Atan(1.1f) * Mathf.Rad2Deg;
-            GUIUtility.RotateAroundPivot(angle, center);
-            Box(center.x - 183, center.y - 1, 366, 2, Gold);
-            GUI.matrix = matrix;
-            GUIUtility.RotateAroundPivot(-angle, center);
-            Box(center.x - 183, center.y - 1, 366, 2, Gold);
-            GUI.matrix = matrix;
-            for (int i = 0; i < ZoneLabels.Length && i < state.density.Length; i++)
-            {
-                var p = ZoneLabels[i] + new Vector2(68, 215);
-                int level = Mathf.Clamp(state.density[i], 0, 3);
-                Box(p.x-66, p.y-36, 132, 72, Navy);
-                Box(p.x-66, p.y-36, 132, 3, ZoneColors[level]);
-                Label(p.x-66, p.y-34, 132, ((char)('A'+i)).ToString(), 23, Color.white, TextAnchor.MiddleCenter);
-                Label(p.x-66, p.y-2, 132, ZoneLevels[level], 19, ZoneColors[level], TextAnchor.MiddleCenter);
-            }
-            DrawInvite();
-            Label(1076, 670, 320, "먼저 고르면 외곽부터 배치됩니다", 17, Mint, TextAnchor.MiddleCenter);
-            Label(1076, 716, 320, "미선택 시 가장 한산한 구역에 배정", 16, Dim, TextAnchor.MiddleCenter);
-        }
-
         // Reserve the full frame, including the Hwasan hair layers.
         const int DetailLimit = 16;
         const int MarkerWidth = 34, MarkerHeight = 34;
@@ -2549,7 +2460,7 @@ namespace Hyunja
             string detail = state.bots > 0 ? $"봇 {state.bots}명 포함" : "연결됨";
             Label(875, 63, 520, $"{count}    ·    {detail}", 24, Jade, TextAnchor.MiddleRight);
             Box(44, 150, 1008, 700, Panel);
-            Label(67, 162, 440, state.phase == "selection" ? $"카드 선택 · {state.remaining}초" : $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
+            Label(67, 162, 440, $"진행 {state.tick * room.rules.tickMs / 1000}초", 17, Dim);
             Label(824, 162, 70, "공격", 17, Red);
             Label(900, 162, 70, "수비", 17, Mint);
             Label(976, 162, 70, "회피", 17, Blue);
@@ -2718,15 +2629,9 @@ namespace Hyunja
                 GUI.EndGroup();
                 GUI.EndGroup();
             }
-            if (state.phase == "selection" && state.remaining >= 58)
-            {
-                GUI.DrawTexture(new Rect(303, 437, 490, 138), lobbyPaper);
-                Label(303, 470, 490, "문파 선택", 56, Vermilion, TextAnchor.MiddleCenter);
-            }
             if (state.phase == "battle") DrawCharges();
             DrawDamage(dense);
-            string heading = state.phase == "selection" ? $"선택 완료 {state.picked}/{state.selecting}명" :
-                state.alive == 2 ? "최후의 결투" : $"문파 {augmented}명";
+            string heading = state.alive == 2 ? "최후의 결투" : $"문파 {augmented}명";
             Label(420, 162, 280, heading, 17, Gold, TextAnchor.MiddleCenter);
             if (state.phase == "battle")
             {
@@ -2736,7 +2641,11 @@ namespace Hyunja
                          fighters.TryGetValue(castId, out var caster) && caster.hp > 0)
                     Label(68, 814, 960, $"{caster.nickname}   ·   {castTitle}", 18, castColor, TextAnchor.MiddleCenter);
             }
-            if (state.phase == "finished" && !DrawReplay()) DrawResult();
+            if (state.phase == "finished" && !DrawReplay())
+            {
+                DrawChapter(state.phase);
+                return;
+            }
             DrawInvite();
             Box(1076, 652, 320, 198, Panel);
             Label(1098, 667, 275, "최근 전투", 18, Mint);
