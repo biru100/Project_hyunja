@@ -153,6 +153,7 @@ async function manage(request,env) {
 
 export async function handle(request,env,assets) {
   const path = new URL(request.url).pathname;
+  if (path === '/api/rtc') return signal(request,env.BUCKET);
   if (path === '/api/admin') return manage(request,env);
   if (path === '/api/match' && request.method === 'PUT') return update(request,env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return empty(405);
@@ -204,4 +205,75 @@ function imageBytes(asset) {
     asset[1] = bytes;
   }
   return asset[1];
+}
+
+// Short-lived WebRTC descriptions only. No game state or reconnect credentials.
+const rtcId = /^[a-f0-9]{32}$/;
+const newId = () => crypto.randomUUID().replaceAll('-','');
+const liveFor = 60000;
+
+async function signal(request,bucket) {
+  if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin ||
+      request.headers.get('content-type') !== 'application/json') return empty(403);
+  if (Number(request.headers.get('content-length') || Infinity) > 16384) return empty(413);
+  const body = await request.json().catch(()=>null);
+  if (!body || typeof body !== 'object') return empty(400);
+  const {action,room,secret,id,sdp} = body;
+  const reply = value => Response.json(value,{headers});
+  const now = Date.now();
+  if (action === 'create') {
+    const room = newId(), secret = newId();
+    await bucket.put('rtc/'+room,JSON.stringify({secret,until:now+liveFor}));
+    return reply({room,secret});
+  }
+  if (typeof room !== 'string' || !rtcId.test(room)) return empty(400);
+  const base = 'rtc/'+room;
+  const record = await bucket.get(base);
+  const lease = record && await record.json();
+  if (!lease || lease.until < now) return empty(410);
+  const offer = base+'/offer/', answer = base+'/answer/';
+  const valid = typeof sdp === 'string' && sdp.startsWith('v=0') && sdp.includes('m=application ') &&
+    !/^m=(?!application )/m.test(sdp);
+  if (action === 'offer' && valid) {
+    const id = newId();
+    await bucket.put(offer+id,JSON.stringify({sdp,until:now+30000}));
+    return reply({id});
+  }
+  if (action === 'read' && rtcId.test(id)) {
+    const item = await bucket.get(answer+id);
+    if (!item) return reply({});
+    await bucket.delete(answer+id);
+    const result = await item.json();
+    return result.until > now ? reply({sdp:result.sdp}) : empty(410);
+  }
+  if (secret !== lease.secret) return empty(403);
+  if (action === 'poll') {
+    if (lease.until-now < liveFor/2)
+      await bucket.put(base,JSON.stringify({secret,until:now+liveFor}),{onlyIf:{etagMatches:record.etag}});
+    // Skip offers already negotiating so one slow ICE exchange cannot block the queue.
+    const pending = new Set(Array.isArray(body.pending) ? body.pending : []);
+    const {objects} = await bucket.list({prefix:offer,limit:200});
+    const batch = objects.filter(o=>!pending.has(o.key.slice(offer.length))).slice(0,24);
+    const offers = await Promise.all(batch.map(async ({key})=>{
+      const item = await bucket.get(key);
+      if (!item) return;
+      const data = await item.json();
+      if (data.until > now) return {id:key.slice(offer.length),sdp:data.sdp};
+      await bucket.delete(key);
+    }));
+    return reply(offers.filter(Boolean));
+  }
+  if (action === 'answer' && rtcId.test(id) && valid) {
+    if (!await bucket.get(offer+id)) return empty(410);
+    await bucket.put(answer+id,JSON.stringify({sdp,until:now+30000}));
+    await bucket.delete(offer+id);
+    return reply({});
+  }
+  if (action === 'end') {
+    await bucket.delete(base);
+    const {objects} = await bucket.list({prefix:base+'/'});
+    if (objects.length) await bucket.delete(objects.map(o=>o.key));
+    return reply({});
+  }
+  return empty(400);
 }

@@ -3291,7 +3291,7 @@ function connect() {
   const endpoint = new URL(wall ? screenPath : location.pathname + '/play', location.href);
   if (wall) endpoint.search = '?reactions=1';
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const socket = ws = new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocols ?? globalThis.battleFrame?.protocol ?? []);
+  const socket = ws = globalThis.openBrowserRoom?.(wall) ?? new WebSocket(endpoint, wall ? [] : globalThis.battleFrame?.protocols ?? globalThis.battleFrame?.protocol ?? []);
   socket.binaryType = 'arraybuffer';
   let frameCache;
   lastUpdate = Date.now();
@@ -3440,7 +3440,7 @@ function connect() {
       location.replace(location.href);
       return;
     }
-    const reason = {
+    const reason = event.roomError || {
       4001:'다른 탭에서 조작 중입니다. 이 탭의 조작권이 해제됐습니다.', 4002:'전장 정원이 찼습니다',
       4005:remoteWall ? '방이 닫혔습니다. 진행자에게 새 공용 화면 링크를 받으세요.' : '대기실이 닫혔습니다. 새 경기에는 QR로 다시 참가하세요.',
       4006:'진행자가 퇴장 처리했습니다. 이번 경기에는 다시 입장할 수 없습니다.'
@@ -3500,7 +3500,7 @@ window.addEventListener('pageshow', event => {
 });
 setInterval(() => {
   if (stopped) return;
-  if (Date.now() - lastUpdate > 6000 && ws.readyState !== WebSocket.CLOSED) {
+  if (!ws?.negotiating && Date.now() - lastUpdate > 6000 && ws.readyState !== WebSocket.CLOSED) {
     // A mobile network change may leave a half-open socket for minutes.
     resetEffects();
     sound?.disconnect();

@@ -120,3 +120,7 @@ summary{padding:12px 0;cursor:pointer;font-weight:700}
   nav{gap:8px}
   .share{padding:0 6px}
 }
+
+.web-host{display:flex;align-items:center;justify-content:center;gap:14px;width:min(390px,83vw);min-height:54px;background:#183844;color:#fff7db;border-radius:10px;font:900 1.25rem var(--serif);text-decoration:none}
+.web-host small{font:500 .85rem sans-serif;color:#ffe3ac}
+.web-host:hover,.web-host:focus-visible{background:#215568}

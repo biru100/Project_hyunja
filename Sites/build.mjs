@@ -6,7 +6,8 @@ import {createRequire} from 'node:module';
 import {cards} from '../Server/src/cards.js';
 import {portalUrl as home} from '../Server/src/portal.js';
 
-const QRCode = createRequire(new URL('../Server/package.json',import.meta.url))('qrcode');
+const require = createRequire(new URL('../Server/package.json',import.meta.url));
+const QRCode = require('qrcode');
 const dir = fileURLToPath(new URL('.',import.meta.url));
 const publish = process.argv.includes('--publish');
 const out = resolve(dir,publish ? process.env.HYUNJA_SITES_CHECKOUT || '../.sites-worker/.sites-checkout' : '../Logs/sites');
@@ -41,6 +42,44 @@ for (const {id} of cards) {
   const path = resolve(arenaRoot,file);
   if (existsSync(path)) assets['/arena/'+file] = ['image/webp',readFileSync(path).toString('base64'),true];
 }
+// Browser rooms always ship the matching simulation and client, even if the
+// signed administrator installation still pins an older /arena release.
+const script = source => ['text/javascript; charset=utf-8',source];
+const game = name => read('../Server/public/'+name);
+for (const path of ['/host','/play']) {
+  const html = game(path === '/host' ? 'screen.html' : 'index.html')
+    .replace('<script defer src="/lighting.js">', (path==='/host' ? '<script defer src="/frame.js"></script>' : '')+'<script defer src="/lighting.js">')
+    .replaceAll('href="/','href="/web/').replaceAll('src="/','src="/web/')
+    .replace('<script defer src="/web/app.js">','<script defer src="/rtc.js"></script><script defer src="/web/app.js">');
+  assets[path] = ['text/html; charset=utf-8',html];
+}
+for (const name of ['match','arena','combat','broadcast','effects','cards','feedback','hazards','room','zones','phone-session']) {
+  assets['/src/'+name+'.js'] = script(read('../Server/src/'+name+'.js'));
+}
+assets['/src/rtc-worker.js'] = script(read('rtc-worker.js'));
+for (const name of ['phone-view.js','frame.js']) assets['/public/'+name] = script(game(name));
+for (const name of readdirSync(resolve(dir,'../Server/public'))) {
+  if (name.endsWith('.js')) assets['/web/'+name] = script(game(name));
+  if (name.endsWith('.css')) assets['/web/'+name] = ['text/css',game(name)];
+  if (name.endsWith('.mp3')) assets['/'+name] = ['audio/mpeg',readFileSync(resolve(dir,'../Server/public',name)).toString('base64'),true];
+}
+assets['/sfx.json'] = ['application/json',game('sfx.json')];
+// Bundle the installed QR encoder's CommonJS modules without a CDN or eval.
+const modules = new Map();
+function bundleQR(file) {
+  if (modules.has(file)) return modules.get(file).id;
+  const entry = {id:modules.size};
+  modules.set(file,entry);
+  const local = createRequire(file);
+  entry.source = readFileSync(file,'utf8').replace(/require\(['"]([^'"]+)['"]\)/g,
+    (_,name)=>'load('+bundleQR(local.resolve(name))+')');
+  return entry.id;
+}
+bundleQR(require.resolve('qrcode/lib/core/qrcode.js'));
+assets['/rtc.js'] = script('(()=>{const cache=[], modules=['+
+  [...modules.values()].map(m=>'function(module,exports,load){\n'+m.source+'\n}').join(',')+
+  '];function load(i){if(!cache[i]){const m=cache[i]={exports:{}};modules[i](m,m.exports,load)}return cache[i].exports}\n'+
+  'const qrEncoder=load(0);\n'+read('rtc.js')+'\n})();');
 if (existsSync(hostFile)) {
   assets['/HyunjaHost.exe'] = ['application/octet-stream',readFileSync(hostFile).toString('base64'),true];
 } else {
@@ -61,6 +100,7 @@ if (publish) {
   copyFileSync(path,resolve(out,'dist/.openai/hosting.json'));
 }
 const bundle = read('worker.mjs') + '\nconst assets = ' + JSON.stringify(assets) +
+  ";\nfor(const path of Object.keys(assets)) if(path.startsWith('/arena/') && !path.endsWith('.js') && !path.endsWith('.css')) assets[path.replace('/arena/','/web/')]=assets[path];" +
   // Reuse the same image bytes on the landing page without doubling the bundle size.
   ";\nfor (const path of ['/BG.webp','/characters.png']) assets[path] = assets['/arena'+path];" +
   '\nexport default {fetch:(request,env)=>handle(request,env,assets)};\n';

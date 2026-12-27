@@ -364,3 +364,32 @@ test('host download is an attachment with identical bytes on repeated requests',
   }
   assert.equal((await read('POST')).status,405);
 });
+
+test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과 유효 시간을 확인한다',async()=>{
+  const store = new Map();
+  const BUCKET = {
+    get:key=>store.get(key),
+    put:(key,data)=>store.set(key,{json:()=>JSON.parse(data)}),
+    delete:key=>store.delete(key),
+    list:({prefix})=>({objects:[...store.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))})
+  };
+  const post = (payload,origin='https://site.test')=>{
+    const body = JSON.stringify(payload);
+    return handle(new Request('https://site.test/api/rtc',{method:'POST',body,headers:{
+      origin,'content-length':String(body.length),'content-type':'application/json'
+    }}),{BUCKET},{});
+  };
+  assert.equal((await post({action:'create'},'https://other.test')).status,403);
+  const host = await (await post({action:'create'})).json();
+  const {room} = host;
+  const sdp = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel';
+  const {id} = await (await post({action:'offer',room,sdp})).json();
+  for (const action of ['poll','answer','end'])
+    assert.equal((await post({room,action,id,sdp})).status,403);
+  assert.deepEqual(await (await post({...host,action:'poll'})).json(),[{id,sdp}]);
+  assert.equal((await post({...host,action:'answer',sdp,id})).status,200);
+  assert.deepEqual(await (await post({room,id,action:'read'})).json(),{sdp});
+  assert.deepEqual(await (await post({room,id,action:'read'})).json(),{});
+  BUCKET.put('rtc/'+room,JSON.stringify({...host,until:0}));
+  assert.equal((await post({action:'offer',room,sdp})).status,410);
+});

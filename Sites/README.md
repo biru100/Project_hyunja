@@ -2,6 +2,15 @@
 
 [공개 주소](https://hyunja-arena.gywkd77.chatgpt.site) · [인터넷 경기 운영](../Server/README.md#고정-qr로-인터넷-경기-열기)
 
+## 설치 없이 방 만들기
+
+홈페이지의 **방 만들기**를 누른 뒤 방장 화면에 표시된 QR 또는 전용 링크를 공유한다. 참가자가 두 명 이상 닉네임을 등록하면 **게임 시작**을 누른다. 방장 탭은 전투 판정과 WebRTC 전송을 담당한다. 경기 중에는 이 탭을 화면에 유지하고 PC 절전 모드를 피한다. 탭을 닫거나 새로고침하면 방이 종료된다. 참가자는 같은 브라우저와 링크로 돌아오면 저장된 참가 키로 재접속한다.
+
+- HTTPS 또는 localhost에서 동작한다. 전투는 Web Worker가 계산하고 휴대폰별 바이너리 프레임을 순서가 보장되는 DataChannel로 보낸다. 방 만들기와 접속 정보 교환에는 기존 Sites Worker와 비공개 BUCKET의 get, put, list, delete를 사용한다.
+- 방장은 약 2초마다 새 연결 요청을 확인한다. 연결 정보는 30초, 방 등록은 마지막 갱신 후 60초 동안 유효하다. 정상 종료 시 해당 방의 정보를 삭제한다. 비정상 종료로 남을 수 있는 항목을 위해 배포 환경에서는 rtc/ 접두사에만 만료 정책을 적용한다. 공개 운영 전 요청량 제한과 저장소 요금을 확인한다.
+- STUN만 사용한다. 직접 연결이 막힌 통신망에서는 다른 Wi-Fi 또는 모바일 데이터로 재시도한다. TURN 중계료는 없지만 홈페이지와 접속 정보 교환에는 서비스 한도가 적용될 수 있다.
+- rtc-check.mjs는 메모리 저장소와 실제 로컬 Chrome WebRTC를 사용한다. 기본 검사는 QR 해독, 참가자 두 명, 재접속, 카드 선택과 전투 입력 및 방 종료를 확인한다. --load는 한 PC에서 150개 연결의 등록, 바이너리 수신과 전투 입력 응답을 측정한다. 휴대폰 렌더링과 외부망은 별도 검증한다.
+
 ## 개인 방장용 서버
 
 홈페이지에서 **내 PC로 방 열기 → 방장용 서버 다운로드**를 선택한다. Windows 10·11 x64 PC에서 `HyunjaHost.exe`를 실행하면 첫 실행 시 공식 Node.js와 Cloudflare 실행 파일을 받아 SHA-256을 검증한다. 캐시는 `%LOCALAPPDATA%\HyunjaHost`에 둔다. 실행 파일은 자체 코드 서명이 없어 Windows에서 확인 안내가 표시될 수 있다.
@@ -22,6 +31,8 @@ Server 폴더에 기존 게임 의존성을 설치한 뒤 프로젝트 루트에
 node Sites/build.mjs
 node --test Sites/worker.test.mjs Server/test/portal.test.js
 node Sites/check.mjs
+node Sites/rtc-check.mjs
+node Sites/rtc-check.mjs --load
 node Sites/admin-check.mjs
 ```
 
