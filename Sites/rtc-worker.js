@@ -5,10 +5,9 @@ import {phoneSession} from './phone-session.js';
 
 // Only the local wall can send controls. Peer input always goes through phoneSession.
 const peers = new Map();
-let room, match, desk, phones, round = 0, spoken = false;
+let room, match, desk, phones, round = 0, spoken = false, displayedResult;
 function reset() {
   round++;
-  spoken = false;
   match = new Match();
   room = new Room(match);
   desk = new Broadcast(RULES);
@@ -45,8 +44,19 @@ function attach(id,token) {
 function wall(data) { postMessage({data:JSON.stringify(data),welcome:data.type==='welcome'}); }
 function broadcast() {
   const state = room.snapshot(performance.now());
-  wall({...state,voiceRound:match.result?.winner ? round : undefined,
-    broadcast:state.players.length ? desk.view(match) : undefined});
+  const display = displayedResult ?? {...state,voiceRound:match.result?.winner ? round : undefined,
+    broadcast:state.players.length ? desk.view(match) : undefined};
+  wall(display);
+  if (state.result) {
+    // The wall keeps its final frame while the same invite admits returning phones.
+    displayedResult = display;
+    for (const peer of peers.values()) {
+      phones.sendView(peer,state,{...room.view(state,peer.member),canReturn:true});
+      peer.close(4007);
+    }
+    reset();
+    return;
+  }
   const counts = desk.takeReactions();
   if (counts && state.phase === 'battle') wall({type:'reactions',counts});
   for (const peer of peers.values()) {
@@ -65,17 +75,21 @@ onmessage = ({data:{id,token,data,close,bufferedAmount}}) => {
     return;
   }
   const message = JSON.parse(data);
+  if (displayedResult && message.type === 'claimVoice' && message.round === displayedResult.voiceRound && !spoken) {
+    spoken = true;
+    wall({type:'playVoice',round:message.round});
+  }
+  if (displayedResult && message.type === 'next') {
+    displayedResult = undefined;
+    spoken = false;
+    wall({type:'welcome',key:'local',rules:RULES});
+    broadcast();
+    return;
+  }
+  if (displayedResult) return;
   if (message.type === 'startWithBots') room.startWithBots(performance.now());
   if (message.type === 'start') room.start(performance.now());
-  if (message.type === 'claimVoice' && match.result?.winner && message.round === round && !spoken) {
-    spoken = true;
-    wall({type:'playVoice',round});
-  }
-  if (message.type === 'next' && match.result) {
-    for (const peer of peers.values()) peer.close(4003);
-    reset();
-  }
-  if (message.type === 'open' || message.type === 'next') wall({type:'welcome',key:'local',rules:RULES});
+  if (message.type === 'open') wall({type:'welcome',key:'local',rules:RULES});
 };
 
 let due = performance.now(), pulse = 0;
@@ -89,7 +103,7 @@ function advance() {
     desk.observe(match);
     due += RULES.tickMs;
     if (++pulse % 2 === 0) refresh = true;
-    if (placing && room.zoneEnd === null) {
+    if (match.result || (placing && room.zoneEnd === null)) {
       broadcast();
       refresh = false;
     }

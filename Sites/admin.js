@@ -21,7 +21,7 @@ const phases = {
   selection:'무공 선택', zone:'구역 선택', battle:'전투 중', finished:'경기 종료'
 };
 const commands = {standby:'open',waiting:'start',finished:'next'};
-const labels = {open:'방 개설',start:'게임 시작',startWithBots:'봇을 채워서 시작',next:'다음 경기 열기',close:'방 닫기',kick:'강제 퇴장'};
+const labels = {open:'방 개설',start:'게임 시작',startWithBots:'봇을 채워서 시작',next:'로비로 돌아가기',close:'방 닫기',kick:'강제 퇴장'};
 const commandFor = s => s.showingResult ? 'next' : commands[s.phase];
 let state, poll, busy, pending, target, queued;
 let session, epoch=0, expiry;
@@ -268,7 +268,7 @@ function invitation(s) {
   $('inviteTitle').textContent = numbered ? '방 '+s.roomNumber : '참가 QR';
   $('roomHint').textContent = numbered ?
     'QR을 스캔하거나 홈페이지에 방 번호 8자리를 입력하세요. 닉네임을 입력하면 참가가 확정됩니다.' :
-    '다음 경기에도 같은 QR을 사용합니다.';
+    '로비로 돌아와도 같은 QR을 사용합니다.';
   if (numbered) $('localWall').href = 'http://127.0.0.1:8788/?room='+s.roomNumber;
 }
 function display(s) {
@@ -291,7 +291,7 @@ function display(s) {
   $('logout').hidden = !!session;
   $('panel').hidden = false;
   $('phase').textContent = s.showingResult ? '경기 종료' : phases[s.phase];
-  $('rosterTitle').textContent = s.showingResult ? '다음 경기 참가자 명단' : '참가자 명단';
+  $('rosterTitle').textContent = s.showingResult ? '로비 참가자 명단' : '참가자 명단';
   $('settings').hidden = !s.showingResult && !['standby','finished'].includes(s.phase);
   $('stats').hidden = $('attendees').hidden = s.phase === 'standby';
   $('count').textContent = s.count;
@@ -320,7 +320,7 @@ function display(s) {
   $('startWithBots').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
-  $('command').textContent = s.showingResult ? '되돌아가기' : labels[action] || '';
+  $('command').textContent = labels[action] || '';
   $('empty').hidden = s.roster.length > 0;
   if (!rosterChanged) return;
   const rows = s.roster.map(p=>{

@@ -46,7 +46,7 @@ test('the public QR stays fixed and the signed request tracks each new direct li
   assert.deepEqual(sent.map(s => s.options.body), signed);
   const requests = signed.map(body => JSON.parse(body));
   assert.deepEqual(requests.map(r => [r.seq,r.mode,r.url]), [
-    [1,'join',first], [2,'result',first], [3,'join',second], [4,'offline',second]
+    [1,'join',first], [2,'join',second], [3,'offline',second]
   ]);
   for (const {endpoint,options} of sent) {
     assert.equal(endpoint, portalUrl + '/api/match');

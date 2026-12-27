@@ -72,14 +72,14 @@ try {
   console.log(adminCode ? '홈페이지 경기 관리에서 로그인 후 진행하세요. 공용 화면은 표시 전용입니다.' :
     'PC 브라우저 공용 화면에서 참가 명단을 확인하고 게임 시작을 누르세요.');
   if (!adminCode && process.stdin.isTTY) {
-    console.log('경기 종료 후 새 경기를 열려면 이 창에서 N을 입력하고 Enter를 누르세요.');
+    console.log('경기 종료 후 공용 화면을 로비로 돌리려면 이 창에서 N을 입력하고 Enter를 누르세요.');
     commands = createInterface({input:process.stdin, terminal:false});
     commands.on('line', async line => {
       if (line.trim().toLowerCase() !== 'n') return;
       try {
-        if (await game.restart()) console.log('새 경기 참가 주소', game.url);
-        else console.log('경기가 종료된 후에만 새 경기를 열 수 있습니다.');
-      } catch (error) { console.error('새 경기 준비 실패', error.message); }
+        if (await game.restart()) console.log('로비 참가 주소', game.url);
+        else console.log('경기 결과 화면에서만 로비로 돌아갈 수 있습니다.');
+      } catch (error) { console.error('로비 복귀 실패', error.message); }
     });
   }
   if (process.argv.includes('--wall') && process.platform === 'win32') {

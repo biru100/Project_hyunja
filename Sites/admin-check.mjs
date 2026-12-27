@@ -160,13 +160,16 @@ async function exercise(browser,site,game,match,setRole) {
   await see('phase','시작 준비');
   console.log('roster, threshold and start OK');
   await see('phase','무공 선택');
+  const first = game.url;
   match.result={winner:0,reason:'draw',finalists:[]};
   await see('phase','경기 종료');
   assert.ok(await page.isHidden('#access'));
   await wall.waitForSelector('#roomCodePanel',{state:'hidden'});
   await page.fill('#required','5');
-  const first = game.url;
-  await confirm();
+  await phones[0].click('#returnLobby');
+  await see('roster','참가점검1');
+  await page.getByRole('button',{name:'로비로 돌아가기'}).click();
+  assert.ok(await phones[1].isVisible('#returnLobby'));
   await see('phase','참가 접수 중');
   await see('number','5');
   assert.notEqual(game.url,first);
@@ -363,7 +366,16 @@ async function concurrentHosts(browser,site,game) {
   await watcher.click('#returnLobby');
   await watcher.waitForSelector('#lobby:visible');
   assert.ok(await watcher.isHidden('#nickname'));
-  await watcher.waitForSelector('#watch:visible',{timeout:10000});
+  // Late guests wait through the players' card and zone selection before spectating.
+  await watcher.waitForSelector('#previewArena:visible');
+  await Promise.all([phone,newcomer].map(async player=>{
+    for (let round=1;round<=6;round++) {
+      await player.waitForFunction(n=>frame?.round===n && frame.options?.length,round);
+      await player.locator('#choices button').first().click();
+    }
+  }));
+  await watcher.waitForSelector('#watchOnly:visible',{timeout:20000});
+  assert.ok(await watcher.evaluate(()=>frame.spectating && !frame.selfId));
   await wall.close();
   console.log('independent results, new admission, direct restart and late spectator OK');
   // The first host can start a bots-only fight while the second selects cards.

@@ -2846,16 +2846,16 @@ function showWall(state) {
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');
-  label('spectators', state.acceptingNext ? '다음 경기 접수 중' : '관전 ' + (state.spectators ?? 0) + '명');
+  label('spectators', state.acceptingNext ? '로비 입장 가능' : '관전 ' + (state.spectators ?? 0) + '명');
   $('link').hidden = !!state.standby;
-  const action = state.acceptingNext ? '다음 경기 참가' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
+  const action = state.acceptingNext ? '로비 입장' : state.standby ? '개설 대기' : !state.canJoin ? '관전하기' : '참가하기';
   $('invite').classList.toggle('scan', !state.standby && $('link').href.startsWith('https:'));
   label('join', state.standby ? '경기 개설 대기 중' : ($('link').href.startsWith('https:') ? '휴대폰으로 QR을 스캔하세요' : '이 PC에서 ' + action));
   $('qr').alt = action + ' QR 코드';
   if (!state.result) return;
   label('phase', '경기 종료');
   label('summary', state.count + '명 참가');
-  label('note', '다음 경기를 열면 참가자가 새 대기실로 이동합니다.');
+  label('note', '각자 결과를 확인한 뒤 로비로 돌아갈 수 있습니다.');
 }
 
 // Kept between frames. The server resends it only after a change.
@@ -3191,10 +3191,10 @@ function update(state) {
     const observing = !me || !!state.record || !!state.result;
     if (!state.result) $('returnLobby').hidden = $('endWatch').hidden = true;
     if (state.result) {
-      // Only a hosted room's canReturn frame provides a valid next destination.
+      // Older hosts may still send a result without a lobby destination.
       $('returnLobby').hidden = false;
       $('returnLobby').disabled = true;
-      $('returnLobby').title = '진행자가 다음 경기를 열면 참가할 수 있습니다.';
+      $('returnLobby').title = '로비 연결을 기다리고 있습니다.';
       $('endWatch').hidden = !!me || !!state.record;
     }
     if ($('name').dataset.sect !== sect) $('name').dataset.sect = sect;
@@ -3274,9 +3274,16 @@ function showRecap({result,record,selfId,kills,lobbyId,broadcast,nicknames:roste
   $('details').open = false;
   $('returnLobby').disabled = false;
   $('returnLobby').title = '';
-  $('returnLobby').onclick = () => location.replace('/room/'+lobbyId);
+  const browserRoom = !!globalThis.openBrowserRoom;
+  $('returnLobby').onclick = () => {
+    if (!browserRoom) return location.replace('/room/'+lobbyId);
+    // Keep the invitation fragment. Only this tab leaves its saved result.
+    history.replaceState(null,'');
+    location.reload();
+  };
   if (location.pathname !== '/result') {
-    try { history.replaceState({result,record,selfId,kills,lobbyId,broadcast,nicknames:roster},'', '/result'); }
+    try { history.replaceState({result,record,selfId,kills,lobbyId,broadcast,nicknames:roster},'',
+      browserRoom ? location.href : '/result'); }
     catch { /* The last round can still be recovered with its original cookie. */ }
   }
 }
@@ -3341,7 +3348,7 @@ function connect() {
       } else {
         sentViewport=null;
         reportViewport();
-        lobbyId = msg.lobbyId;
+        lobbyId = globalThis.openBrowserRoom ? location.hash.slice(1) : msg.lobbyId;
         registered = !!msg.nickname;
         if (msg.nickname) rememberName(msg.nickname);
         lastProfile = '';
@@ -3517,7 +3524,9 @@ setInterval(() => {
     }
   }
 }, 1000);
-if (!wall && document.body.dataset.recap) {
+if (!wall && globalThis.openBrowserRoom && history.state?.result && history.state.lobbyId === location.hash.slice(1)) {
+  showRecap(history.state);
+} else if (!wall && document.body.dataset.recap) {
   showRecap(JSON.parse(decodeURIComponent(document.body.dataset.recap)));
 } else if (!wall && location.pathname === '/result') {
   if (history.state?.result && /^[a-f0-9]{24}$/.test(history.state.lobbyId)) showRecap(history.state);

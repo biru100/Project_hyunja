@@ -229,6 +229,8 @@ main.wall:not(.live):not(.preview):not(.final) {
   background:linear-gradient(#092c2e22,#0e303955),var(--land) center/cover no-repeat;
 }
 .wall:not(.live,.preview,.final) header { background:none; border:0; padding:0; color:#ffedc9; text-shadow:0 2px 5px #1a1a10 }
+/* Leave the parent page's management button clear, including during countdown. */
+.wall.embedded:not(.live,.preview,.final) header { padding-right:84px }
 .wall header .brand h1,.wall .brand small { display:none }
 .wall:has(#lobby:not([hidden])) .brand { width:clamp(125px,13vw,260px); height:11vh; background:var(--logo) center/contain no-repeat }
 .wall:has(#lobby:not([hidden])) header .row { margin-left:auto; background:#123632df; padding:8px 20px; border-radius:4px }
@@ -301,8 +303,9 @@ main.wall:not(.live):not(.preview):not(.final) {
 #mixPanel details button {margin-top:10px}
 #mixPanel form button {width:100%;color:var(--sea);font-size:16px;padding:10px}
 
-.wall.preview #invite #join { color:#762813 }
-.wall.preview #invite #link,.wall.preview #invite #spectators { color:#204d42; overflow-wrap:anywhere }
+.wall:is(.preview,.final) #invite #join { color:#762813 }
+.wall:is(.preview,.final) #invite :is(#link,#spectators) { color:#204d42; overflow-wrap:anywhere }
+.wall.final #roomCode { color:#ffc069 }
 .wall.final #outcome :is(#journey,#highlight,#quote) { color:#ffe3b2 }
 
 .wall:is(.live,.preview,.final) #desk { --dim:#f4d69e; --ink:#fff0d1; --sea:#8de2c2; --amber:#ffc069 }

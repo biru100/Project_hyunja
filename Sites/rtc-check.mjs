@@ -132,6 +132,30 @@ try {
     await phones[0].locator('[data-mode="guard"]').first().click();
     await host.waitForFunction(()=>frame.players.some(p=>p.nickname==='무림' && p.mode==='guard'));
     console.log('battle and strategy OK');
+    await phones[0].locator('[data-mode="attack"]').first().click();
+    await host.waitForSelector('#next:visible',{timeout:120000});
+    const [early,late] = phones;
+    for (const page of [host,early,late]) {
+      const button = page.getByRole('button',{name:'로비로 돌아가기'});
+      await button.waitFor();
+      assert.ok(await button.isEnabled());
+    }
+    await early.click('#returnLobby');
+    await early.waitForSelector('#saveStatus.saved:visible');
+    assert.equal(early.url(),link);
+    assert.equal(await early.inputValue('#nickname'),'무림');
+    assert.ok(await host.isVisible('#next'));
+    await host.click('#next');
+    await host.waitForFunction(()=>frame?.phase==='waiting' && frame.count===1);
+    assert.equal(await host.getAttribute('#link','href'),link);
+    assert.ok(await late.isVisible('#returnLobby'));
+    await late.reload();
+    await late.click('#returnLobby');
+    await host.waitForFunction(()=>frame?.count===2 && frame.phase==='waiting');
+    assert.equal(await late.inputValue('#nickname'),'강호');
+    console.log('independent lobby return and recap reload OK');
+    await host.click('#start');
+    await Promise.all(phones.map(p=>p.waitForFunction(()=>frame?.phase==='countdown')));
     assert.deepEqual(errors,[]);
     await host.goto(origin);
     await phones[1].waitForFunction(()=>document.querySelector('#rtcWarning')?.textContent.includes('방이 닫혔습니다'));
