@@ -9,7 +9,10 @@ import {portalUrl as home} from '../Server/src/portal.js';
 const QRCode = createRequire(new URL('../Server/package.json',import.meta.url))('qrcode');
 const dir = fileURLToPath(new URL('.',import.meta.url));
 const publish = process.argv.includes('--publish');
-const out = resolve(dir,publish ? '../.sites-worker' : '../Logs/sites');
+const out = resolve(dir,publish ? process.env.HYUNJA_SITES_CHECKOUT || '../.sites-worker/.sites-checkout' : '../Logs/sites');
+// Keep the signed administrator PC's SRI assets paired with its installed release.
+const arenaRoot = process.env.HYUNJA_ARENA_PUBLIC || resolve(dir,'../Server/public');
+const hostFile = resolve(dir,'../Logs/host/HyunjaHost.exe');
 const read = name => readFileSync(resolve(dir,name),'utf8');
 const assets = {
   '/':['text/html; charset=utf-8',read('index.html')],
@@ -24,19 +27,25 @@ const assets = {
 for (const file of ['entry.css','entry.js','style.css','broadcast.css','spectator.css','broadcast.js','music.js','victory-voice.js','frame.js','phone-view.js','lighting.js','sfx.js','sfx-events.js','feedback.js','app.js']) {
   const type = file.endsWith('.js') ? 'text/javascript' : 'text/css';
   // Match the byte sequence used for the host's integrity attributes.
-  assets['/arena/'+file] = [type+'; charset=utf-8',read('../Server/public/'+file).replaceAll('\r\n','\n')];
+  assets['/arena/'+file] = [type+'; charset=utf-8',readFileSync(resolve(arenaRoot,file),'utf8').replaceAll('\r\n','\n')];
 }
-assets['/arena/HyeanGungseo-Regular.woff2'] = ['font/woff2',readFileSync(resolve(dir,'../Server/public/HyeanGungseo-Regular.woff2')).toString('base64'),true];
-assets['/arena/HyeanGungseo-OFL.txt'] = ['text/plain; charset=utf-8',read('../Server/public/HyeanGungseo-OFL.txt')];
+assets['/arena/HyeanGungseo-Regular.woff2'] = ['font/woff2',readFileSync(resolve(arenaRoot,'HyeanGungseo-Regular.woff2')).toString('base64'),true];
+assets['/arena/HyeanGungseo-OFL.txt'] = ['text/plain; charset=utf-8',readFileSync(resolve(arenaRoot,'HyeanGungseo-OFL.txt'),'utf8')];
 for (const file of ['BG.webp','characters.png','attack.webp','attack-strong.webp','foot-dust.png','thrust.png',
-  ...readdirSync(resolve(dir,'../Server/public')).filter(file=>/^UI_\w+\.webp$/.test(file) || /^Skill[A-Za-z0-9]+\.webp$/.test(file)).sort()]) {
+  ...readdirSync(arenaRoot).filter(file=>/^UI_\w+\.webp$/.test(file) || /^Skill[A-Za-z0-9]+\.webp$/.test(file)).sort()]) {
   assets['/arena/'+file] = [file.endsWith('.png')?'image/png':'image/webp',
-    readFileSync(resolve(dir,'../Server/public',file)).toString('base64'),true];
+    readFileSync(resolve(arenaRoot,file)).toString('base64'),true];
 }
 for (const {id} of cards) {
   const file = 'previews/'+id+'.webp';
-  const path = resolve(dir,'../Server/public',file);
+  const path = resolve(arenaRoot,file);
   if (existsSync(path)) assets['/arena/'+file] = ['image/webp',readFileSync(path).toString('base64'),true];
+}
+if (existsSync(hostFile)) {
+  assets['/HyunjaHost.exe'] = ['application/octet-stream',readFileSync(hostFile).toString('base64'),true];
+} else {
+  if (publish) throw new Error('Run Server/tools/build-host.ps1 before publishing.');
+  assets['/'][1] = assets['/'][1].replace('<button class="host-open"', '<button hidden class="host-open"');
 }
 const qr = await QRCode.toBuffer(home,{errorCorrectionLevel:'M',scale:24,margin:4});
 writeFileSync(resolve(dir,'hyunja-qr.png'),qr);

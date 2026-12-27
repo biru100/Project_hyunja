@@ -54,6 +54,11 @@ try {
     });
     assert.deepEqual(sprites,[['shaolin',true,'600% auto',2],['hwasan',true,'600% auto',6],['tang',true,'600% auto',9]]);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    if (await page.locator('.host-open').isVisible()) {
+      await page.click('.host-open');
+      assert.equal(await page.locator('.host-download').getAttribute('href'),'/HyunjaHost.exe');
+      await page.click('#host .close');
+    }
     await page.click('button[data-dialog="guide"]');
     await page.click('#guide .secondary');
     await page.waitForSelector('details');
