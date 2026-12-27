@@ -502,8 +502,6 @@ function setMode(player) {
   });
 }
 
-let plannedMode = null;
-
 function requestMode(mode, start) {
   if (!active || ws.readyState !== WebSocket.OPEN) return;
   seq++;
@@ -514,23 +512,10 @@ function requestMode(mode, start) {
   ws.send(JSON.stringify({type:'choose',mode,seq}));
 }
 
-function applyPlan(player) {
-  const choice = plannedMode;
-  plannedMode = null;
-  if (choice !== player.mode) requestMode(choice,performance.now());
-}
-
 for (const button of buttons) {
   button.addEventListener('pointerdown', () => { lastInput = performance.now(); });
   button.addEventListener('pointercancel', () => { lastInput = 0; });
   button.addEventListener('click', event => {
-    if (!active && frame?.editable && !$('lobby').hidden) {
-      plannedMode = button.dataset.mode;
-      for (const option of buttons)
-        option.setAttribute('aria-pressed',String(option===button));
-      label('current', names[plannedMode]+' 예약');
-      return;
-    }
     if (!active || ws.readyState !== WebSocket.OPEN) return;
     const start = event.detail && lastInput ? lastInput : performance.now();
     lastInput = 0;
@@ -554,21 +539,6 @@ if (!wall) {
 $('openCredits').addEventListener('click', () => {
   credits.showModal();
 });
-
-$('planDone').onclick = () => {
-  $('plan').click();
-  $('plan').focus();
-};
-$('plan').onclick = () => {
-  const open = $('strategyPanel').hidden;
-  $('strategyPanel').hidden = !open;
-  $('plan').setAttribute('aria-expanded', String(open));
-  if (open) {
-    $('planHint').after($('strategyPanel'));
-    if (!active) for (const button of buttons) button.disabled = !frame?.editable;
-    $('strategyPanel').scrollIntoView({block:'nearest'});
-  }
-};
 }
 
 function setupBotForm(catalogue) {
@@ -2804,25 +2774,8 @@ function showLobby(state) {
   } else {
     showLoadout(state);
     $('profile').hidden = !state.editable;
-    const canSave = state.registered && state.required === rules.capacity;
-    $('plan').hidden = $('planHint').hidden = !state.editable;
-    if (!state.editable) {
-      $('plan').setAttribute('aria-expanded','false');
-      plannedMode = null;
-    }
-    $('strategyPanel').hidden = $('plan').getAttribute('aria-expanded') !== 'true';
-    enable(canSave, false);
-    if (canSave) {
-      setMode(state.loadout);
-      if (plannedMode) applyPlan(state.loadout);
-    } else {
-      // In a small match the server accepts modes only after battle starts.
-      for (const button of buttons) {
-        button.disabled = !state.editable || $('strategyPanel').hidden;
-        button.setAttribute('aria-pressed',String(button.dataset.mode === plannedMode));
-      }
-      label('current',plannedMode ? names[plannedMode]+' 예약' : '시작 전략');
-    }
+    $('strategyPanel').hidden = true;
+    enable(false);
     label('stage', state.editable ? '참가 대기실' : '관전 대기실');
     let hint = state.registered ? '' : '우승하면 승리 대사가 공개됩니다.';
     if (state.notice) hint = state.notice;
@@ -3092,10 +3045,6 @@ function update(state) {
   if (inspected && (!inspectable || !state.targets.includes(inspected))) closeInspection();
   document.querySelector('main').dataset.phase = state.phase;
   const lobby = state.phase === 'waiting' || state.phase === 'countdown';
-  if (!wall && !lobby && $('lobby').contains($('strategyPanel'))) {
-    document.querySelector('.records').before($('strategyPanel'));
-    $('plan').setAttribute('aria-expanded','false');
-  }
   if (!wall && lobby) {
     document.querySelector('.phone').classList.remove('waiting-watch');
     $('watchOnly').hidden = true;
@@ -3146,7 +3095,7 @@ function update(state) {
     $('lobby').classList.add('spectating');
     $('lobby').classList.remove('counting');
     $('profile').hidden = $('appearance').hidden = true;
-    $('plan').hidden = $('planHint').hidden = $('openCredits').hidden = true;
+    $('openCredits').hidden = true;
     document.querySelector('.arena').hidden = document.querySelector('.vitals').hidden = true;
     document.querySelector('.records').hidden = document.querySelector('.controls').hidden = true;
     label('stage','관전 대기실');
@@ -3240,7 +3189,6 @@ function update(state) {
       }
       enable(true);
       setMode(focus);
-      if (plannedMode && state.phase==='battle') applyPlan(focus);
       showAugment(focus.augment);
     }
   }

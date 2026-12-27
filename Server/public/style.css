@@ -639,9 +639,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone #lobby::before { content:""; width:min(58%,230px); aspect-ratio:2.1; background:var(--logo) center/contain no-repeat; margin:0 auto }
 .phone #lobby:has(#appearance:not([hidden]))::before,.phone #lobby.counting::before { display:none }
 .phone .lobby-title .row { justify-content:center }
-.phone #plan { padding:8px 28px; font-size:18px; background:#872c1e; color:#ffefc4; border:3px double #e4b969; border-radius:5px }
-.phone #plan[aria-expanded=true] { background:#155345 }
-.phone #planHint { margin:6px auto 0; font-size:13px; text-wrap:balance }
 #openCredits { width:auto; margin:auto; padding:4px 24px; min-height:34px; font-size:14px; border-block:1px solid #ba965b; background:none }
 #profile { padding:2px 4px }
 #profile input { margin:3px 0 9px; padding:10px 12% 10px 6% }
@@ -747,7 +744,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
   .phone #lobby:has(#profile[hidden]) .lobby-total span { font-size:24px }
   .phone #lobby:has(#profile[hidden]) .lobby-title h2 { font-size:44px }
   .phone #lobby:has(#profile[hidden])::before { width:210px }
-  .phone:has(#lobby:not([hidden])) #strategyPanel { width:100%; min-width:0; padding:8px 0; color:#412a16 }
   .phone #strategyPanel:not([hidden]) .actions { gap:12px }
   .phone:not(:has(#lobby:not([hidden]))):not(.recap):not(:has(#zones:not([hidden]))) {
     grid-template-columns:minmax(0,1fr) minmax(300px,29%); grid-template-rows:auto auto minmax(0,1fr); padding:2vh 2vw; gap:12px 2vw
@@ -768,16 +764,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
   #picker #choices button .preview { width:min(100%,170px); justify-self:center }
 }
 
-#planDone { display:none }
-.phone #lobby #strategyPanel { width:100%; padding:8px 0; margin:8px 0; background:none; box-shadow:none; border-block:1px solid #ad7942 }
-.phone #lobby #strategyPanel #planDone { display:block; margin:auto; padding:5px 18px; background:#71311e; color:#fff3cd }
-.phone #lobby #strategyPanel .actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
-#lobby #strategyPanel .actions button { padding:8px 0; font-size:15px }
-#lobby #strategyPanel .actions small { font-size:11px }
-#lobby #strategyPanel h2,#lobby #strategyPanel .metrics { display:none }
-#lobby #strategyPanel #current { color:#6d301a }
-#lobby #strategyPanel .row { justify-content:center }
-.phone #lobby .lobby-title #planHint { color:#5a422d }
 .phone #hairOptions button { overflow:hidden; padding-inline:0 }
 .phone header .row #connection.online { color:#174b3a }
 .phone #profile input::placeholder { opacity:.92 }
@@ -793,7 +779,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone #lobby #credits { color:#372415 }
 .phone #lobby:has(#appearance:not([hidden])) #profile>small { font-size:11px; line-height:1.25; margin-top:3px }
 .phone #lobby:has(#appearance:not([hidden])) .lobby-title h2:not(:empty) { font-size:19px }
-.phone #lobby:has(#appearance:not([hidden])) #planHint { font-size:12px }
 .phone #lobby.counting #profile #saveStatus { display:none }
 .phone #lobby #profile { min-width:0 }
 .phone #outcome.draw::before { content:"和" }
@@ -820,19 +805,11 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 }
 @media (orientation:landscape) {
   .phone #lobby { margin-inline:auto }
-  .phone #lobby:has(#strategyPanel:not([hidden])) { grid-template-columns:minmax(0,43%) minmax(0,1fr); padding:1.5% 4%; column-gap:7% }
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-title h2 { display:none }
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-title p { margin:5px auto }
-  .phone #lobby:has(#strategyPanel:not([hidden])) #profile { grid-area:2/1; padding:0 }
-  .phone #lobby:has(#strategyPanel:not([hidden]))::before { display:none }
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-title { grid-area:1/1 }
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-total { grid-area:3/1 }
   .phone #lobby:has(#appearance:not([hidden])) #profile input { height:44px }
   .phone #lobby #profile input { padding-inline:9% 14%; font-size:18px }
   .phone #lobby:has(#appearance:not([hidden])) #appearance { width:100%; padding:0 4% }
   .phone #sects button { width:100%; padding-inline:5px; display:flex; gap:6px; align-items:center; flex-direction:column; justify-content:center; text-align:center }
   .phone #sects button::before { display:block; position:static; transform:none; flex:none }
-  .phone #lobby #strategyPanel .actions { gap:6px; min-width:0 }
   .phone #lobby:has(#appearance[hidden]) #profile { grid-area:1/2/5/3 }
   .phone:has(#lobby:not([hidden])) #lobby { min-height:78%; align-content:center }
   .phone #lobby:has(#profile[hidden]) { max-width:840px }
@@ -846,8 +823,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 }
 
 .phone :is(#hairOptions,#profile,.lobby-title) { min-width:0 }
-#strategyPanel #planDone { display:none }
-.phone #planHint { overflow-wrap:anywhere }
 .phone #stage:empty,.phone #lobbyHint:empty { display:none }
 .phone #strategyPanel .metrics { flex-wrap:wrap }
 .phone .vitals #name:empty::after { display:none }
@@ -863,55 +838,34 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 .phone .records #target:focus { outline:3px solid #f7d38f }
 .phone #watch { order:-1; display:flex; flex-direction:column }
 .phone:has(#lobby:not([hidden])) #connection.online { color:#155343 }
-.phone:has(#lobby:not([hidden])) #plan { font-size:16px }
 .phone #lobby #profile #saveStatus { font-size:13px }
 
 .phone #lobby.spectating .lobby-title .row { justify-content:center }
 .phone #lobby:has(#profile[hidden]) #countdown { text-align:center }
 @media (orientation:landscape) {
-  .phone #lobby:has(#strategyPanel:not([hidden])) #appearance { grid-column:2; padding-inline:1% }
-  .phone #lobby:has(#strategyPanel:not([hidden])) #strategyPanel .actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); min-width:0 }
-  .phone #lobby #strategyPanel .actions button { padding-inline:0; min-width:0 }
-  .phone #lobby #strategyPanel .actions button small { text-wrap:balance; word-break:keep-all }
-  .phone #lobby #strategyPanel .row { flex-wrap:wrap }
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-title { padding-right:0 }
   .phone #lobby:not([hidden]) .lobby-title { min-width:0 }
   .phone #lobby:has(#profile[hidden]) .lobby-title { grid-area:2/1 }
   .phone #lobby:has(#profile[hidden]) .lobby-total { grid-area:3/1 }
   .phone #lobby:has(#profile[hidden])::before { display:block; grid-area:1/1; margin:auto }
 }
 
-#lobby #strategyPanel #planDone { display:block }
 .phone.recap .arena { display:block; min-height:330px }
 .phone .vitals #name::after { flex:none }
-.phone #lobby:not([hidden]) #planHint { font-size:13px }
 .phone #name { color:#fff4d6 }
 .phone #watch #cheer { width:66px }
 .phone #watch .row:has(#cheer:not([hidden]))::after { right:96px }
 .phone #choices .preview,.phone #choices .preview img { background:none; border:0 }
 .phone:is([data-phase=selection],[data-phase=battle]) .arena #notice { background:none }
 .phone .controls .actions small { opacity:1 }
-.phone:has(#lobby:not([hidden])) #strategyPanel .actions button small { color:inherit }
-.phone:has(#lobby:not([hidden])) #strategyPanel .actions button[aria-pressed=true] small { color:#fff5da }
-.phone #lobby .lobby-title .row #plan { padding:7px 24px }
 .phone #lobby:has(#appearance:not([hidden])) #appearance { padding-inline:2%; margin-inline:3% }
 .phone.recap .records:has(#stats[hidden]) #ranking { order:2 }
 .phone #watch .row #target { color:#fff4ca }
-.phone:has(#lobby:not([hidden])) .lobby-title #planHint { color:#4d311c; margin:6px auto }
 .phone:is([data-phase=battle],[data-phase=selection]) header { color:#fcebc8 }
 .phone header .row #connection.online { color:#143c32 }
 .phone header .row #soundToggle { color:#fff3d3; background:#174e40; border-color:#8a5f2b }
 .phone #lobby .lobby-title h2 { margin:4px 0 }
 @media (orientation:landscape) {
-  .phone #lobby:has(#strategyPanel:not([hidden])) .lobby-title { min-width:0 }
-  .phone #lobby #strategyPanel .actions { min-width:0; gap:5px }
-  .phone #lobby #strategyPanel .actions button { width:100%; min-width:0; font-size:15px; padding:8px 0 }
-  .phone #lobby #strategyPanel .actions button small { display:block; font-size:12px }
-  .phone #lobby #strategyPanel #planDone { margin:8px auto 0 }
   .phone #lobby:not([hidden]) #profile { min-width:0 }
-  .phone #lobby:has(#strategyPanel:not([hidden])) #appearance { margin-inline:0; padding:0 4% }
-  .phone #lobby #strategyPanel { max-width:100%; overflow:visible }
-  .phone #lobby #strategyPanel .row { gap:4px }
   .phone:not(.recap):has(.arena:not([hidden])):has(.records:not([hidden])) .records { grid-row:3; align-self:stretch; overflow-y:auto }
   .phone:not(.recap):has(.arena:not([hidden])) .arena { min-width:0; height:100% }
   .phone #lobby:has(#appearance:not([hidden])) #hairOptions:not([hidden]) { grid-template-columns:repeat(4,minmax(0,1fr)) }
@@ -920,7 +874,6 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
 
 /* Keep all three schools and the appearance choices together on short phones. */
 @media (orientation:portrait) and (max-height:770px), (orientation:landscape) and (max-height:600px) {
-  .phone #lobby:has(#appearance:not([hidden])) #planHint { display:none }
   .phone #lobby:has(#appearance:not([hidden])) .lobby-title h2:not(:empty) { font-size:17px }
   .phone #lobby:has(#appearance:not([hidden])) #profile .row { font-size:13px; line-height:1.25 }
   .phone #lobby:has(#appearance:not([hidden])) #profile input { height:36px; font-size:16px }
@@ -942,8 +895,7 @@ body { background:linear-gradient(#16342a12,#08282547),var(--land) center/cover 
   .phone #lobby:has(#appearance:not([hidden])):not(.counting) .lobby-title {
     display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:4px
   }
-  .phone #lobby .lobby-title .row #plan { padding:7px 12px }
-  .phone #lobby .lobby-title :is(#strategyPanel,#lobbyHint) { grid-column:1/-1 }
+  .phone #lobby .lobby-title #lobbyHint { grid-column:1/-1 }
   .phone #lobby:has(#appearance:not([hidden])) .lobby-title h2:not(:empty) { font-size:15px }
   .phone #lobby .lobby-total span { padding-block:3px }
 }
