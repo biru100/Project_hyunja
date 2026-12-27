@@ -154,7 +154,8 @@ test('phones keep images and revalidate code, but never store entry pages or err
     return {status:response.status, cache:response.headers.get('cache-control'),
       etag:response.headers.get('etag'), size:(await response.arrayBuffer()).byteLength};
   };
-  for (const [file, cache] of [['/BG.webp','public, max-age=3600'], ['/sage.png','public, max-age=3600'],
+  for (const [file, cache] of [['/ArenaGround.png','public, max-age=3600'],
+    ['/ArenaFence.png','public, max-age=3600'], ['/BG.webp','public, max-age=3600'], ['/sage.png','public, max-age=3600'],
     ['/characters.png','public, max-age=3600'], ['/characters.png?v=23','public, max-age=3600'],
     ['/UI_CinemaMoon.webp','public, max-age=3600'], ['/UI_C01_Logo_Original_2x.webp','public, max-age=3600'],
     ['/phone-cinema.css','no-cache'], ['/wall-cinema.css','no-cache'],

@@ -182,7 +182,7 @@ namespace Hyunja
         bool compact;
         Welcome room;
         BattleState state;
-        Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background;
+        Texture2D qr, characters, attack, attackStrong, dustSheet, thrust, background, arenaFence;
         Texture2D strongWind, strongScent;
         Texture2D skillFist, quickFist, hundredStep, scentSheet, poisonSheet, strongPoisonSheet, mountainMarkSheet, skillGold, skillMint, skillWall, poisonWind, skillFan, skillRain, skillInk, skillPlum, skillPlumBlink;
         Texture2D qiGuard, qiGuardHit;
@@ -450,7 +450,8 @@ namespace Hyunja
                 moon, gate, dawn, hwasanArt, shaolinArt, tangArt })
                 sheet.filterMode = FilterMode.Bilinear;
             background = LoadSheet("BG.png");
-            background.filterMode = FilterMode.Bilinear;
+            arenaFence = LoadSheet("ArenaFence.png");
+            background.filterMode = arenaFence.filterMode = FilterMode.Bilinear;
             characters = LoadSheet("Characters.png");
             lighting = new ArenaLighting(transform, characters);
             attack = LoadSheet("Attack.png");
@@ -529,6 +530,7 @@ namespace Hyunja
             if (tangArt) Destroy(tangArt);
             chapter = null;
             if (background) Destroy(background);
+            if (arenaFence) Destroy(arenaFence);
             if (characters) Destroy(characters);
             if (attack) Destroy(attack);
             if (attackStrong) Destroy(attackStrong);
@@ -1950,6 +1952,7 @@ namespace Hyunja
                 var stage = new Rect(-80, 0, 1600, 900);
                 GUI.DrawTexture(stage, background, ScaleMode.ScaleAndCrop);
                 lighting.DrawBodies(stage);
+                GUI.DrawTexture(stage, arenaFence, ScaleMode.ScaleAndCrop);
             }
             else if (online && (state.phase == "battle" || (state.phase == "finished" && endingAt >= 0)))
             {
@@ -2846,7 +2849,7 @@ namespace Hyunja
                 GUI.matrix = boardMatrix;
             }
             // Clip projected layers too. In a close-up even packed effects can cross the HUD.
-            bool clipBodies = following || boardZoom != wideZoom;
+            bool clipBodies = transformed || boardZoom != wideZoom;
             if (clipBodies)
             {
                 GUI.BeginGroup(ArenaRect);
@@ -2859,6 +2862,11 @@ namespace Hyunja
             DrawBodyEffects(dense, false);
             DrawScent(dense, bodyRadius, false);
             lighting.DrawBodies(ArenaRect);
+            // The board matrix has been restored for projected bodies. Match its zoom and pan.
+            var fenceRect = transformed
+                ? new Rect(ArenaRect.position + boardOffset, ArenaRect.size * boardZoom)
+                : ArenaRect;
+            GUI.DrawTexture(fenceRect, arenaFence, ScaleMode.ScaleToFit);
             DrawScent(dense, bodyRadius, true);
             DrawBodyEffects(dense, true);
             DrawPlumBlinks(dense, true);

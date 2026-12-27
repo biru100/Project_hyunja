@@ -44,6 +44,8 @@ const pages = new Map([
   ['/phone-cinema.css', ['phone-cinema.css', 'text/css']],
   ['/wall-cinema.css', ['wall-cinema.css', 'text/css']],
   ['/wall', ['screen.html', 'text/html']],
+  ['/ArenaGround.png', ['ArenaGround.png', 'image/png']],
+  ['/ArenaFence.png', ['ArenaFence.png', 'image/png']],
   ['/BG.webp', ['BG.webp', 'image/webp']],
   ['/Abata_run_sorim_1.png', ['Abata_run_sorim_1.png', 'image/png']],
   ['/Hair_run_sorim_1_2.png', ['Hair_run_sorim_1_2.png', 'image/png']],
