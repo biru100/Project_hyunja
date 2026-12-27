@@ -245,6 +245,7 @@ async function manage(request,env) {
 
 export async function handle(request,env,assets) {
   const path = new URL(request.url).pathname;
+  if (path === '/api/relay') return exchange(request,env);
   if (path === '/api/rtc' || path === '/api/host-access') return signal(request,env,path);
   if (path === '/api/admin') return manage(request,env);
   if (path === '/api/match' && request.method === 'PUT') return update(request,env);
@@ -300,7 +301,57 @@ function imageBytes(asset) {
   return asset[1];
 }
 
-// Short-lived WebRTC descriptions only. No game state or reconnect credentials.
+// Only an authenticated room host can accept a fallback connection. Store
+// opaque, independent capabilities as digests, never the browser's player token.
+const relayDigest = async value=>hex(await crypto.subtle.digest('SHA-256',encode(value)));
+async function openRelay(db,room,id,now) {
+  const ticket = newId();
+  const [phone,host,group] = await Promise.all([id,ticket,room].map(relayDigest));
+  await db.batch([
+    db.prepare('DELETE FROM rtc_relay WHERE expires<=?').bind(now),
+    db.prepare('INSERT INTO rtc_relay(phone,host,room,expires) VALUES(?,?,?,?)').bind(phone,host,group,now+30000)
+  ]);
+  return ticket;
+}
+
+// One unacknowledged encrypted packet per direction. A lost HTTP reply can
+// safely retry the same sequence. A phone cannot extend a dead host's lease.
+async function exchange(request,env) {
+  if (request.method!=='POST' || request.headers.get('origin')!==new URL(request.url).origin ||
+      request.headers.get('content-type')!=='application/octet-stream') return empty(403);
+  if (!env.DB) return empty(503);
+  const size = Number(request.headers.get('content-length') || Infinity);
+  if (size>131072+25) return empty(413);
+  const buffer = await request.arrayBuffer();
+  if (size<25 || size!==buffer.byteLength) return empty(400);
+  const input = new DataView(buffer);
+  const flags = input.getUint8(0), role = flags & 1, readOnly = flags & 2;
+  const seq = input.getUint32(17), ack = input.getUint32(21);
+  if (flags>3 || (readOnly && seq) || (!role && size>16384+25) || (seq ? size<25+28 : size!==25)) return empty(400);
+  const ticket = await relayDigest(hex(buffer.slice(1,17)));
+  const own = role ? 'host' : 'phone', other = role ? 'phone' : 'host';
+  const now = Date.now();
+  const fields = `${other}_seq AS seq, ${other}_ack AS ack, CASE WHEN ${other}_seq>? THEN ${other}_box END AS packet`;
+  const row = readOnly
+    ? await env.DB.prepare(`SELECT ${fields} FROM rtc_relay WHERE ${own}=? AND expires>?`).bind(ack,ticket,now).first()
+    : await env.DB.prepare(`UPDATE rtc_relay SET
+    ${own}_box=CASE WHEN ${own}_seq<? THEN ? ELSE ${own}_box END,
+    ${own}_seq=max(${own}_seq,?), ${own}_ack=max(${own}_ack,?)
+    ${role ? ',expires=?' : ''}
+    WHERE ${own}=? AND expires>? AND ?<=${other}_seq AND ?<=${own}_seq+1
+    RETURNING ${fields}`).bind(seq,seq ? buffer.slice(25) : null,seq,ack,
+      ...(role ? [now+30000] : []),ticket,now,ack,seq,ack).first();
+  if (!row) return empty(410);
+  const packet = new Uint8Array(row.packet || 0);
+  const out = new Uint8Array(8+packet.length);
+  const header = new DataView(out.buffer);
+  header.setUint32(0,row.seq);
+  header.setUint32(4,row.ack);
+  out.set(packet,8);
+  return new Response(out,{headers:{...headers,'content-type':'application/octet-stream'}});
+}
+
+// Direct descriptions and public relay keys expire independently of the room.
 const rtcId = /^[a-f0-9]{32}$/;
 const newId = () => crypto.randomUUID().replaceAll('-','');
 const liveFor = 60000;
@@ -313,7 +364,7 @@ async function signal(request,env,path) {
   if (size > 16384) return empty(413);
   const body = await request.json().catch(()=>null);
   if (!body || typeof body !== 'object') return empty(400);
-  const {action,room,secret,id,sdp} = body;
+  const {action,room,secret,id,sdp,relay,replaces} = body;
   const reply = value => Response.json(value,{headers});
   if (path === '/api/host-access' || action === 'create' || action === 'challenge') {
     if (size > 512) return empty(413);
@@ -332,17 +383,21 @@ async function signal(request,env,path) {
   const offer = base+'/offer/', answer = base+'/answer/';
   const valid = typeof sdp === 'string' && sdp.startsWith('v=0') && sdp.includes('m=application ') &&
     !/^m=(?!application )/m.test(sdp);
-  if (action === 'offer' && valid) {
+  const indirect = typeof relay==='string' && /^04[a-f0-9]{128}$/.test(relay);
+  if (indirect && !env.DB) return empty(503);
+  const description = indirect ? {relay} : {sdp};
+  if (action === 'offer' && (valid || indirect)) {
+    if (indirect && typeof replaces==='string' && rtcId.test(replaces)) description.replaces = replaces;
     const id = newId();
-    await bucket.put(offer+id,JSON.stringify({sdp,until:now+30000}));
+    await bucket.put(offer+id,JSON.stringify({...description,until:now+30000}));
     return reply({id});
   }
-  if (action === 'read' && rtcId.test(id)) {
+  if (action === 'read' && typeof id==='string' && rtcId.test(id)) {
     const item = await bucket.get(answer+id);
     if (!item) return reply({});
     await bucket.delete(answer+id);
     const result = await item.json();
-    return result.until > now ? reply({sdp:result.sdp}) : empty(410);
+    return result.until > now ? reply(result.relay ? {relay:result.relay} : {sdp:result.sdp}) : empty(410);
   }
   if (secret !== lease.secret) return empty(403);
   if (action === 'poll') {
@@ -356,19 +411,25 @@ async function signal(request,env,path) {
       const item = await bucket.get(key);
       if (!item) return;
       const data = await item.json();
-      if (data.until > now) return {id:key.slice(offer.length),sdp:data.sdp};
+      if (data.until > now) return {id:key.slice(offer.length),...(data.relay ?
+        {relay:data.relay,replaces:data.replaces} : {sdp:data.sdp})};
       await bucket.delete(key);
     }));
     return reply(offers.filter(Boolean));
   }
-  if (action === 'answer' && rtcId.test(id) && valid) {
-    if (!await bucket.get(offer+id)) return empty(410);
-    await bucket.put(answer+id,JSON.stringify({sdp,until:now+30000}));
+  if (action === 'answer' && typeof id==='string' && rtcId.test(id) && (valid || indirect)) {
+    const item = await bucket.get(offer+id);
+    if (!item) return empty(410);
+    const offered = await item.json();
+    if (offered.until<=now || !!offered.relay!==indirect) return empty(410);
+    const ticket = indirect && await openRelay(env.DB,room,id,now);
+    await bucket.put(answer+id,JSON.stringify({...description,until:now+30000}));
     await bucket.delete(offer+id);
-    return reply({});
+    return reply(ticket ? {ticket} : {});
   }
   if (action === 'end') {
     await bucket.delete(base);
+    if (env.DB) await env.DB.prepare('DELETE FROM rtc_relay WHERE room=? OR expires<=?').bind(await relayDigest(room),now).run();
     const {objects} = await bucket.list({prefix:base+'/'});
     if (objects.length) await bucket.delete(objects.map(o=>o.key));
     return reply({});

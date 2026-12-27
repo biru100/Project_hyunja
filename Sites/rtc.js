@@ -1,6 +1,7 @@
 // Loaded only by /host and /play. The fragment keeps the invite out of HTTP logs.
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
-const unavailable = '직접 연결에 실패했습니다. 다른 네트워크에서 새로고침해 주세요.';
+const unavailable = '중계 연결을 열지 못했습니다. 잠시 후 새로고침해 주세요.';
+const unanswered = '방장 응답이 없습니다. 방장에게 새 방의 QR 코드를 요청해 주세요.';
 const closed = '방이 닫혔습니다. 방장에게 새 QR 코드를 요청하세요.';
 const randomId = () => crypto.randomUUID().replaceAll('-','');
 
@@ -37,53 +38,116 @@ function connection() {
   return new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});
 }
 
-// Non-trickle ICE keeps signaling bounded to one offer and answer per connection.
 async function describe(pc) {
-  await pc.setLocalDescription();
+  await pc.setLocalDescription(pc.remoteDescription ? await pc.createAnswer() : await pc.createOffer());
   if (pc.iceGatheringState !== 'complete') await Promise.race([
     new Promise(resolve=>pc.onicegatheringstatechange=()=>{
       if (pc.iceGatheringState==='complete') resolve();
-    }), sleep(2400)
+    }), sleep(3500)
   ]);
-  return pc.localDescription.sdp;
+  const sdp = pc.localDescription.sdp;
+  if (!pc.remoteDescription && !/^a=candidate:/m.test(sdp)) throw Error('No ICE candidate');
+  return sdp;
 }
 
 async function join(socket) {
   const room = location.hash.slice(1);
   if (!/^[a-f0-9]{32}$/.test(room)) return socket.fail(closed);
-  const pc = connection();
-  const channel = pc.createDataChannel(globalThis.battleFrame.protocol);
-  channel.binaryType = 'arraybuffer';
-  socket.dispose = ()=>pc.close();
   const key = 'hyunja.peer.'+room;
-  let token = randomId();
+  let token = randomId(), recentRelay = false;
   try {
     token = localStorage.getItem(key) || token;
     localStorage.setItem(key,token);
+    recentRelay = Number(sessionStorage.getItem(key+'.relay'))>Date.now();
   } catch {}
-  channel.onopen = ()=>{
-    channel.send(token);
-    socket.readyState = 1;
-    socket.negotiating = false;
-    socket.send = data=>{ if (channel.readyState==='open') channel.send(data); };
+  let pc, channel, timer, directId, switching=false;
+  const waiting = ()=>socket.readyState===0;
+  socket.dispose = ()=>{
+    clearTimeout(timer);
+    pc?.close();
+    channel?.close();
   };
-  channel.onmessage = ({data})=>{
-    if (typeof data === 'string' && data.startsWith('close:')) {
-      const code = Number(data.slice(6));
-      return code === 4005 ? socket.fail(closed) : socket.close(code);
+  function connected(pipe,indirect) {
+    if (!waiting() || switching!==indirect) return pipe.close();
+    clearTimeout(timer);
+    channel=pipe;
+    socket.readyState=1;
+    socket.transport=indirect ? 'https' : 'webrtc';
+    socket.send=data=>{ if (pipe.readyState==='open') pipe.send(data); };
+    pipe.onclose=event=>event.code===410 ? socket.fail(closed) : socket.close();
+    pipe.onmessage=({data})=>{
+      if (socket.readyState!==1) return;
+      const welcome=socket.negotiating;
+      if (welcome) {
+        socket.negotiating=false;
+        if (indirect) {
+          try { sessionStorage.setItem(key+'.relay',String(Date.now()+300000)); } catch {}
+        }
+      }
+      if (typeof data === 'string' && data.startsWith('close:')) {
+        const code=Number(data.slice(6));
+        return code===4005 ? socket.fail(closed) : socket.close(code);
+      }
+      socket.onmessage({data});
+      if (welcome && indirect) {
+        const status=document.getElementById('connection');
+        if (status) status.textContent='중계 연결됨';
+      }
+    };
+    pipe.send(token);
+  }
+  async function answer(id,indirect) {
+    while (waiting() && switching===indirect) {
+      await sleep(750);
+      if (!waiting() || switching!==indirect) return;
+      const result=await signal('read',{room,id});
+      if (result.sdp || result.relay) return result;
     }
-    socket.onmessage({data});
-  };
-  channel.onclose = ()=>socket.negotiating ? socket.fail(unavailable) : socket.close();
-  pc.onconnectionstatechange = ()=>{ if (pc.connectionState==='failed') socket.negotiating ? socket.fail(unavailable) : socket.close(); };
-  const {id} = await signal('offer',{room,sdp:await describe(pc)});
-  while (socket.negotiating && socket.readyState!==3) {
-    await sleep(850);
-    const {sdp} = await signal('read',{room,id});
-    if (sdp) {
-      await pc.setRemoteDescription({type:'answer',sdp});
-      return;
+  }
+  async function fallback() {
+    if (!waiting() || switching) return;
+    switching=true;
+    clearTimeout(timer);
+    pc?.close();
+    const status=document.getElementById('connection');
+    if (status) status.textContent='중계 연결 중';
+    try {
+      const {prepareRelay}=await import('/relay.js');
+      const local=await prepareRelay();
+      if (!waiting()) return;
+      const {id}=await signal('offer',{room,relay:local.publicKey,replaces:directId});
+      const response=await answer(id,true);
+      if (waiting()) connected(await local.connect(response.relay,id,false),true);
+    } catch (error) {
+      if (waiting()) socket.fail(error.message===closed ? closed : unavailable);
     }
+  }
+  if (recentRelay || !globalThis.RTCPeerConnection) return fallback();
+  try {
+    pc=connection();
+    const pipe=pc.createDataChannel(globalThis.battleFrame.protocol);
+    pipe.binaryType='arraybuffer';
+    pipe.onopen=()=>connected(pipe,false);
+    pipe.onclose=fallback;
+    const failed=()=>{
+      if (switching || (pc.iceConnectionState!=='failed' && pc.connectionState!=='failed')) return;
+      if (waiting()) fallback();
+      else socket.close();
+    };
+    pc.onconnectionstatechange=pc.oniceconnectionstatechange=failed;
+    const sdp=await describe(pc);
+    if (!waiting() || switching) return;
+    directId=(await signal('offer',{room,sdp})).id;
+    if (!waiting() || switching) return;
+    timer=setTimeout(fallback,8500);
+    const response=await answer(directId,false);
+    if (!waiting() || switching) return;
+    if (!response.sdp || !/^a=candidate:/m.test(response.sdp)) return fallback();
+    await pc.setRemoteDescription({type:'answer',sdp:response.sdp});
+  } catch (error) {
+    if (!waiting() || switching) return;
+    if (error.message===closed) return socket.fail(closed);
+    return fallback();
   }
 }
 
@@ -164,22 +228,25 @@ async function host(socket,lease) {
   };
   socket.send('{"type":"open"}');
 
-  async function accept({id,sdp}) {
-    // Leave headroom for replacement channels while their old connections close.
+  async function accept({id,sdp,relay,replaces}) {
+    // Release an abandoned ICE attempt before reserving the fallback seat.
+    if (relay && replaces) peers.get(replaces)?.abandon();
     if (peers.has(id) || peers.size>=165) return;
-    const pc = connection();
     const timer = setTimeout(close,25000);
-    let channel, registered = false, slow = false;
+    let pc, channel, registered = false, slow = false;
     function close(code) {
       if (peers.get(id)?.close!==close) return;
       peers.delete(id);
       clearTimeout(timer);
       worker.postMessage({id,close:true});
       if (code && channel?.readyState==='open') {
-        channel.send('close:'+code);
+        try { channel.send('close:'+code); } catch {}
         channel.close();
-        setTimeout(()=>pc.close(),500);
-      } else pc.close();
+        if (pc) setTimeout(()=>pc.close(),500);
+      } else {
+        channel?.close();
+        pc?.close();
+      }
     }
     function send(data) {
       if (channel?.readyState!=='open') return close();
@@ -189,30 +256,41 @@ async function host(socket,lease) {
         worker.postMessage({id,bufferedAmount:channel.bufferedAmount});
       }
     }
-    pending.add(id);
-    peers.set(id,{close,send});
-    pc.onconnectionstatechange = ()=>{ if (pc.connectionState==='failed') close(); };
-    pc.ondatachannel = event=>{
-      if (channel || event.channel.label!==globalThis.battleFrame.protocol) return close();
-      channel = event.channel;
-      channel.onclose = ()=>close();
-      channel.onbufferedamountlow = ()=>{
+    function bind(pipe) {
+      if (peers.get(id)?.close!==close) return pipe.close();
+      if (channel || (!relay && pipe.label!==globalThis.battleFrame.protocol)) return close();
+      channel=pipe;
+      channel.onclose=()=>close();
+      channel.onbufferedamountlow=()=>{
         if (slow) worker.postMessage({id,bufferedAmount:0});
-        slow = false;
+        slow=false;
       };
-      channel.onmessage = ({data})=>{
+      channel.onmessage=({data})=>{
+        if (peers.get(id)?.close!==close) return;
         if (typeof data!=='string' || data.length>512) return close();
         if (!registered) {
           if (!/^[a-f0-9]{32}$/.test(data)) return close();
-          registered = true;
+          registered=true;
           clearTimeout(timer);
           worker.postMessage({id,token:data});
         } else worker.postMessage({id,data});
       };
-    };
+    }
+    pending.add(id);
+    peers.set(id,{close,send,abandon(){ if (!registered && !relay) close(); }});
     try {
-      await pc.setRemoteDescription({type:'offer',sdp});
-      await signal('answer',{...lease,id,sdp:await describe(pc)});
+      if (relay) {
+        const {prepareRelay}=await import('/relay.js');
+        const local=await prepareRelay();
+        const {ticket}=await signal('answer',{...lease,id,relay:local.publicKey});
+        bind(await local.connect(relay,ticket,true));
+      } else {
+        pc=connection();
+        pc.onconnectionstatechange=()=>{ if (pc.connectionState==='failed') close(); };
+        pc.ondatachannel=event=>bind(event.channel);
+        await pc.setRemoteDescription({type:'offer',sdp});
+        await signal('answer',{...lease,id,sdp:await describe(pc)});
+      }
     } catch { close(); }
     finally { pending.delete(id); }
   }
@@ -260,13 +338,13 @@ globalThis.openBrowserRoom = wall=>{
   };
   let timeout;
   Promise.resolve().then(async ()=>{
-    if (!globalThis.RTCPeerConnection || !isSecureContext) return socket.fail('HTTPS와 WebRTC를 지원하는 브라우저에서 열어 주세요.');
+    if (!isSecureContext) return socket.fail('HTTPS 주소에서 열어 주세요.');
     const lease = wall && await requestRoom(socket);
     if (socket.readyState===3) {
       if (lease) signal('end',lease).catch(()=>{});
       return;
     }
-    timeout = setTimeout(()=>{ if (socket.negotiating) socket.fail(unavailable); },25000);
+    timeout = setTimeout(()=>{ if (socket.negotiating) socket.fail(wall ? '방장 화면 시작 시간이 초과됐습니다.' : unanswered); },32000);
     return wall ? host(socket,lease) : join(socket);
   }).catch(error=>socket.fail(error.message===closed ? closed :
     wall ? '방 개설에 실패했습니다. 잠시 후 새로고침해 주세요.' : unavailable))

@@ -1,6 +1,7 @@
 import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {handle} from './worker.mjs';
+import {relayDatabase} from './relay-db.mjs';
 import {roomProof,roomVerifier} from '../Server/src/room-access.js';
 
 beforeEach(t => {
@@ -459,4 +460,53 @@ test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과
   assert.deepEqual(await (await post({room,id,action:'read'})).json(),{});
   BUCKET.put('rtc/'+room,JSON.stringify({...host,until:0}));
   assert.equal((await post({action:'offer',room,sdp})).status,410);
+});
+
+test('HTTPS 중계는 방장 승인과 방향별 키를 요구하고 패킷 중복·만료·방 종료를 처리한다',async t=>{
+  const {post,create,env}=await browserSite();
+  env.DB=relayDatabase();
+  t.after(()=>env.DB.close());
+  const host=await (await post(await create())).json();
+  const {room}=host;
+  const exchange=(ticket,flags,seq=0,ack=0,packet=[],origin='https://site.test')=>{
+    const body=new Uint8Array(25+packet.length);
+    body[0]=flags;
+    body.set(Buffer.from(ticket,'hex'),1);
+    const header=new DataView(body.buffer);
+    header.setUint32(17,seq);
+    header.setUint32(21,ack);
+    body.set(packet,25);
+    return handle(new Request('https://site.test/api/relay',{method:'POST',body,headers:{
+      origin,'content-length':String(body.length),'content-type':'application/octet-stream'
+    }}),env,{});
+  };
+  const read=async(...args)=>{
+    const response=await exchange(...args);
+    assert.equal(response.status,200);
+    const data=await response.arrayBuffer();
+    const header=new DataView(data);
+    return [header.getUint32(0),header.getUint32(4),...new Uint8Array(data,8)];
+  };
+  const relay='04'+'fe'.repeat(64);
+  const {id}=await (await post({action:'offer',room,relay})).json();
+  assert.equal((await post({action:'answer',room,id,relay})).status,403);
+  assert.equal((await exchange(id,0)).status,410);
+  const {ticket}=await (await post({...host,action:'answer',id,relay})).json();
+  assert.deepEqual(await (await post({action:'read',id,room})).json(),{relay});
+  assert.equal((await exchange(id,1)).status,410);
+  assert.equal((await exchange(ticket,0)).status,410);
+  assert.equal((await exchange(id,0,0,0,[],'https://else.test')).status,403);
+  const data=Array(64).fill(37);
+  assert.deepEqual(await read(id,0,1,0,data),[0,0]);
+  assert.deepEqual(await read(id,0,1,0,Array(64).fill(32)),[0,0]);
+  assert.deepEqual(await read(ticket,3),[1,0,...data]);
+  assert.deepEqual(await read(ticket,1,1,1,data),[1,0]);
+  assert.deepEqual(await read(id,2),[1,1,...data]);
+  assert.deepEqual(await read(id,0,0,1),[1,1]);
+  assert.deepEqual(await read(ticket,3,0,1),[1,1]);
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+31000);
+  assert.equal((await exchange(id,2)).status,410);
+  assert.equal((await post({...host,action:'end'})).status,200);
+  assert.equal(env.DB.count(),0);
 });

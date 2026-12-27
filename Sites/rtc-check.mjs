@@ -5,6 +5,11 @@ import worker from '../Logs/sites/dist/server/index.js';
 import {roomVerifier} from '../Server/src/room-access.js';
 import {openRoom} from '../Server/src/portable.js';
 import {verifier} from '../Server/src/operators.js';
+import {relayDatabase} from './relay-db.mjs';
+
+const DB=relayDatabase();
+const fallback=process.argv.includes('--relay');
+let lostReply=false;
 
 const require = createRequire(new URL('../Server/package.json',import.meta.url));
 const {chromium} = require('playwright-core');
@@ -37,7 +42,12 @@ const server = createServer(async (req,res)=>{
   const request = new Request(origin+req.url,{headers:req.headers,method:req.method,
     body:parts.length ? Buffer.concat(parts) : undefined});
   const response = req.url==='/api/match' ? Response.json({mode:'offline'}) :
-    await worker.fetch(request,{BUCKET,ARENA_ROOM_ACCESS});
+    await worker.fetch(request,{BUCKET,ARENA_ROOM_ACCESS,DB});
+  // Simulate a lost response AFTER storing the first phone packet.
+  if (fallback && !lostReply && req.url==='/api/relay' && parts[0]?.[0]===0 && response.ok) {
+    lostReply=true;
+    return res.writeHead(502).end();
+  }
   res.writeHead(response.status,Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 });
@@ -147,12 +157,26 @@ try {
   } else {
     const phones = await Promise.all(['무림','강호'].map(async name=>{
       const page = await makePage(true);
+      if (fallback) await page.addInitScript(first=>{
+        const Native=RTCPeerConnection;
+        window.RTCPeerConnection=class extends Native {
+          constructor(config) { super(first ? {iceServers:[],iceTransportPolicy:'relay'} : config); }
+          async setRemoteDescription(description) {
+            // The second phone gets an answer but never establishes a viable pair.
+            if (!first) return;
+            return super.setRemoteDescription(description);
+          }
+        };
+      },name==='무림');
       await page.goto(link);
       await page.locator('#nickname').fill(name);
       return page;
     }));
     await host.waitForSelector('#start:enabled');
-    console.log('roster OK');
+    for (const phone of phones) assert.equal(await phone.evaluate(()=>ws.transport),fallback ? 'https' : 'webrtc');
+    if (fallback) { assert.ok(lostReply); assert.equal(DB.count(),2); }
+    else assert.equal(DB.count(),0);
+    console.log('roster OK',fallback ? 'HTTPS after no candidates / stalled ICE / lost reply' : 'direct WebRTC');
     await phones[0].reload();
     await phones[0].waitForFunction(()=>document.querySelector('#nickname').value==='무림');
     const bots = process.argv.includes('--bots');
@@ -198,9 +222,11 @@ try {
     await host.goto(origin);
     await phones[1].waitForFunction(()=>document.querySelector('#rtcWarning')?.textContent.includes('방이 닫혔습니다'));
     assert.equal(rooms(),0);
+    assert.equal(DB.count(),0);
     console.log('room closed OK');
   }
 } finally {
   await browser?.close();
   server.close();
+  DB.close();
 }

@@ -56,6 +56,7 @@ for (const path of ['/host','/play']) {
 for (const name of ['match','arena','combat','broadcast','effects','cards','feedback','hazards','room','zones','phone-session']) {
   assets['/src/'+name+'.js'] = script(read('../Server/src/'+name+'.js'));
 }
+assets['/relay.js'] = script(read('relay.js'));
 assets['/src/rtc-worker.js'] = script(read('rtc-worker.js'));
 assets['/src/room-access.js'] = script(read('../Server/src/room-access.js'));
 assets['/password.js'] = script(read('password.js'));
@@ -101,6 +102,10 @@ if (publish) {
   const manifest = JSON.parse(readFileSync(path,'utf8'));
   if (manifest.project_id !== 'appgprj_6b301f011c68819193be74b009378e5d') throw new Error('Wrong Site');
   manifest.r2 = 'BUCKET';
+  manifest.d1 = 'DB';
+  // The Sites packager copies source migrations into the deployment archive.
+  mkdirSync(resolve(out,'drizzle'),{recursive:true});
+  copyFileSync(resolve(dir,'0000_rtc_relay.sql'),resolve(out,'drizzle/0000_rtc_relay.sql'));
   writeFileSync(path,JSON.stringify(manifest,null,2)+'\n');
   copyFileSync(path,resolve(out,'dist/.openai/hosting.json'));
 }

@@ -1,0 +1,12 @@
+CREATE TABLE rtc_relay (
+  phone TEXT PRIMARY KEY NOT NULL,
+  host TEXT UNIQUE NOT NULL,
+  room TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  phone_seq INTEGER NOT NULL DEFAULT 0,
+  phone_ack INTEGER NOT NULL DEFAULT 0,
+  phone_box BLOB,
+  host_seq INTEGER NOT NULL DEFAULT 0,
+  host_ack INTEGER NOT NULL DEFAULT 0,
+  host_box BLOB
+);
