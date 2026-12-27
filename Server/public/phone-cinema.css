@@ -4,6 +4,12 @@
   --moon:url("UI_CinemaMoon.webp"); --gate:url("UI_CinemaGate.webp"); --dawn:url("UI_CinemaDawn.webp");
   --start:url("UI_W06_Start_Default_1x.webp"); --brush:url("UI_S04_Arena_Default_2x.webp");
 }
+/* Upright phones only ever show the middle of the wide scenes. */
+@media (max-aspect-ratio:2/3) {
+  :root {
+    --moon:url("UI_CinemaMoon_Portrait.webp"); --gate:url("UI_CinemaGate_Portrait.webp"); --dawn:url("UI_CinemaDawn_Portrait.webp");
+  }
+}
 body:has(.phone #lobby:not([hidden]),.phone #zones:not([hidden]),.phone.detached,.phone[data-phase=selection])::before {
   content:""; position:fixed; inset:0; pointer-events:none;
   background:#08161c var(--moon) 74% center/cover no-repeat
