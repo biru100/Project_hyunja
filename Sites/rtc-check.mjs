@@ -183,7 +183,9 @@ try {
     assert.equal(stats.entered,150);
     console.log({upgrades,posts});
     assert.equal(posts,0);
-    assert.equal(upgrades,fallback ? 300 : 0);
+    // Browsers renew a relay socket every 30 seconds.
+    if (fallback) assert.ok(upgrades>=300);
+    else assert.equal(upgrades,0);
     assert.deepEqual(errors,[]);
     await host.goto(origin);
   } else {

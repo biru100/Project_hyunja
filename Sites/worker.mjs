@@ -320,8 +320,8 @@ async function openRelay(db,room,id,now) {
   return ticket;
 }
 
-// One unacknowledged encrypted packet per direction. A lost HTTP reply can
-// safely retry the same sequence. A phone cannot extend a dead host's lease.
+// HTTPS is the fallback when a socket cannot open. A lost reply can safely
+// repeat the same packet. A phone cannot extend a dead host's lease.
 async function exchange(request,env) {
   if (request.headers.get('origin')!==new URL(request.url).origin) return empty(403);
   if (!canRelay(env)) return empty(503);
@@ -343,88 +343,109 @@ async function exchange(request,env) {
   return new Response(result,{headers:{...headers,'content-type':'application/octet-stream'}});
 }
 
-// A Worker instance cannot own both ends of a room. Keep the same ordered
-// mailbox across isolates, upgrades and HTTP retries. No tickets in URLs.
+// A Worker instance cannot own both ends of a room, so both sockets share a mailbox.
+// Push new packets as soon as they appear instead of waiting for the reader to ask.
+// Each side repeats unconfirmed messages, so only the newest packet matters.
 export function serveRelay(server,env) {
-  const session={};
-  let busy=false, ended=false;
+  let ended=false, session, latest, writing=false, heard=Date.now(), written=0, queries=0;
+  let sentSeq=0, sentAck=-1, sentAt=0, fresh=Date.now(), open=[];
   const close=code=>{
     if (ended) return;
     ended=true;
     clearTimeout(timeout);
-    session.wake?.();
     server.close(code);
   };
-  let timeout=setTimeout(()=>close(4000),5000);
+  const timeout=setTimeout(()=>close(4000),5000);
   server.addEventListener('close',()=>close(1000));
   server.addEventListener('error',()=>close(4000));
-  server.addEventListener('message',async ({data})=>{
+  server.addEventListener('message',({data})=>{
     if (ended) return;
     if (!canRelay(env)) return close(4503);
-    if (!(data instanceof ArrayBuffer)) return close(4400);
-    // A zero-length frame interrupts a parked read when a player taps.
-    if (!data.byteLength) return session.wake?.();
-    if (busy) return close(4400);
-    busy=true;
-    clearTimeout(timeout);
-    session.interrupted=false;
-    session.wake=()=>{ session.interrupted=true; session.resume?.(); };
-    try {
-      const result=await relayPacket(env,data,session);
-      if (ended) return;
-      if (typeof result==='number') return close(4000+result);
-      server.send(result);
-      timeout=setTimeout(()=>close(4000),Math.min(15000,Math.max(0,relayUntil-Date.now())));
-    } catch { close(4000); }
-    finally { busy=false; }
+    const input=data instanceof ArrayBuffer && relayInput(data);
+    if (!input || input.readOnly) return close(4400);
+    if (session && (session.id!==input.id || session.role!==input.role)) return close(4403);
+    heard=Date.now();
+    // A bare confirmation must not replace a message still waiting to be stored.
+    latest=input.seq || !latest ? input : {...latest,ack:input.ack};
+    // Packets the browser has taken no longer count against the push window.
+    open=open.filter(seq=>seq>input.ack);
+    if (!session) {
+      clearTimeout(timeout);
+      session=input;
+      sentSeq=input.ack;
+      watch().catch(()=>close(4000));
+    }
+    if (!writing) write().catch(()=>close(4000));
   });
+  function push(row) {
+    if (ended) return;
+    if (!canRelay(env)) return close(4503);
+    if (!row) return close(4410);
+    const now=Date.now();
+    // A phone on a slow link skips to the newest packet once it catches up.
+    const next=row.seq>sentSeq && open.length<10;
+    if (row.seq>sentSeq) fresh=now;
+    if (!next && row.ack<=sentAck && now-sentAt<1000) return;
+    if (next) { sentSeq=row.seq; open.push(row.seq); }
+    sentAck=Math.max(sentAck,row.ack);
+    sentAt=now;
+    server.send(relayReply({...row,seq:sentSeq,ack:sentAck,packet:next ? row.packet : null}));
+  }
+  async function write() {
+    writing=true;
+    while (latest && !ended) {
+      const input=latest;
+      latest=null;
+      queries++;
+      const row=await relayWrite(env,input,sentSeq);
+      written=Date.now();
+      push(row);
+    }
+    writing=false;
+  }
+  async function watch() {
+    while (!ended) {
+      // Frames come every 100 ms. Rest after one, then look closely for the next.
+      const quiet=Date.now()-fresh;
+      await new Promise(resolve=>setTimeout(resolve,quiet<30 ? 50 : quiet<1000 ? 20 : 120));
+      if (ended) return;
+      // Browsers renew their socket before this. Hosting may cap one at 1,000 calls.
+      if (Date.now()-heard>10000 || queries>950) return close(4000);
+      // A busy host already reads the phone's packet with every frame it writes.
+      if (session.role && (writing || Date.now()-written<130)) continue;
+      queries++;
+      push(await relayRead(env,session,sentSeq));
+    }
+  }
 }
 
-async function relayPacket(env,buffer,session) {
-  if (!canRelay(env)) return 503;
+function relayInput(buffer) {
   const size=buffer.byteLength;
-  if (size<25 || size>131072+25) return 400;
+  if (size<25 || size>131072+25) return;
   const input = new DataView(buffer);
   const flags = input.getUint8(0), role = flags & 1, readOnly = flags & 2;
   const seq = input.getUint32(17), ack = input.getUint32(21);
-  if (flags>3 || (readOnly && seq) || (!role && size>16384+25) || (seq ? size<25+28 : size!==25)) return 400;
-  const ticket = await relayDigest(hex(buffer.slice(1,17)));
-  if (session) {
-    if (session.ticket && (session.ticket!==ticket || session.role!==role)) return 403;
-    session.ticket=ticket;
-    session.role=role;
-  }
+  if (flags>3 || (readOnly && seq) || (!role && size>16384+25) || (seq ? size<25+28 : size!==25)) return;
+  return {id:hex(buffer.slice(1,17)),role,readOnly,seq,ack,box:seq ? buffer.slice(25) : null};
+}
+const relayFields = (other,read) => `${other}_seq AS seq, ${other}_ack AS ack, CASE WHEN ${other}_seq>${read} THEN ${other}_box END AS packet`;
+async function relayRead(env,{id,role},have) {
+  const own = role ? 'host' : 'phone', other = role ? 'phone' : 'host';
+  return env.DB.prepare(`SELECT ${relayFields(other,'?')} FROM rtc_relay WHERE ${own}=? AND expires>?`)
+    .bind(have,await relayDigest(id),Date.now()).first();
+}
+async function relayWrite(env,{id,role,seq,ack,box},have) {
   const own = role ? 'host' : 'phone', other = role ? 'phone' : 'host';
   const now = Date.now();
-  const fields = `${other}_seq AS seq, ${other}_ack AS ack, CASE WHEN ${other}_seq>? THEN ${other}_box END AS packet`;
-  let row;
-  if (readOnly) {
-    const query=env.DB.prepare(`SELECT ${fields} FROM rtc_relay WHERE ${own}=? AND expires>?`);
-    // Only hold idle WebSocket reads. Bound D1 work per event and let
-    // incoming data interrupt the wait without losing a pending ACK.
-    for (let n=0;;n++) {
-      if (!canRelay(env)) return 503;
-      row=await query.bind(ack,ticket,Date.now()).first();
-      if (!session || !row || row.seq>ack || row.ack!==session.lastAck || session.interrupted || n>=7) break;
-      await new Promise(resolve=>{
-        const timer=setTimeout(resolve,Math.min(240,80+n*40));
-        session.resume=()=>{ clearTimeout(timer); resolve(); };
-      });
-      session.resume=null;
-      if (session.interrupted) break;
-    }
-  } else {
-    row=await env.DB.prepare(`UPDATE rtc_relay SET
+  return env.DB.prepare(`UPDATE rtc_relay SET
     ${own}_box=CASE WHEN ${own}_seq<? THEN ? ELSE ${own}_box END,
     ${own}_seq=max(${own}_seq,?), ${own}_ack=max(${own}_ack,?)
     ${role ? ',expires=?' : ''}
-    WHERE ${own}=? AND expires>? AND ?<=${other}_seq AND ?<=${own}_seq+1
-    RETURNING ${fields}`).bind(seq,seq ? buffer.slice(25) : null,seq,ack,
-      ...(role ? [now+30000] : []),ticket,now,ack,seq,ack).first();
-  }
-  if (!canRelay(env)) return 503;
-  if (!row) return 410;
-  if (session) session.lastAck=row.ack;
+    WHERE ${own}=? AND expires>? AND ?<=${other}_seq
+    RETURNING ${relayFields(other,'?')}`).bind(seq,box,seq,ack,
+      ...(role ? [now+30000] : []),await relayDigest(id),now,ack,have).first();
+}
+function relayReply(row) {
   const packet = new Uint8Array(row.packet || 0);
   const out = new Uint8Array(8+packet.length);
   const header = new DataView(out.buffer);
@@ -432,6 +453,13 @@ async function relayPacket(env,buffer,session) {
   header.setUint32(4,row.ack);
   out.set(packet,8);
   return out;
+}
+async function relayPacket(env,buffer) {
+  const input=relayInput(buffer);
+  if (!input) return 400;
+  const row=await (input.readOnly ? relayRead(env,input,input.ack) : relayWrite(env,input,input.ack));
+  if (!canRelay(env)) return 503;
+  return row ? relayReply(row) : 410;
 }
 
 // Direct descriptions and public relay keys expire independently of the room.

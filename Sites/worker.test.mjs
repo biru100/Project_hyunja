@@ -548,3 +548,62 @@ test('무료 종료 시 새 중계와 열린 중계를 막아도 방장의 P2P �
   assert.equal((await post({...host,action:'end'})).status,200);
   assert.equal(env.DB.count(),0);
 });
+
+test('중계는 요청을 기다리지 않고 새 묶음을 밀어 주며 끊긴 연결을 이어받는다',async t=>{
+  const {post,create,env}=await browserSite();
+  env.DB=relayDatabase();
+  t.after(()=>env.DB.close());
+  const host=await (await post(await create())).json();
+  const relay='04'+'fe'.repeat(64);
+  const {id}=await (await post({action:'offer',room:host.room,relay})).json();
+  const {ticket}=await (await post({...host,action:'answer',id,relay})).json();
+  const open=(ticket,role)=>{
+    const socket=new EventTarget(), got=[];
+    socket.close=code=>{ socket.code=code; };
+    socket.send=data=>{ const view=new DataView(data.buffer); got.push([view.getUint32(0),view.getUint32(4),data.length-8]); };
+    serveRelay(socket,env);
+    t.after(()=>socket.dispatchEvent(new Event('close')));
+    return {socket,got,send(seq,ack,size=28) {
+      const body=new Uint8Array(25+(seq ? size : 0)), view=new DataView(body.buffer);
+      body[0]=role;
+      body.set(Buffer.from(ticket,'hex'),1);
+      view.setUint32(17,seq);
+      view.setUint32(21,ack);
+      socket.dispatchEvent(new MessageEvent('message',{data:body.buffer}));
+    }};
+  };
+  const until=async check=>{
+    for (let i=0;i<100 && !check();i++) await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(check());
+  };
+  const wall=open(ticket,1), phone=open(id,0);
+  wall.send(0,0);
+  phone.send(0,0);
+  await until(()=>phone.got.length);
+  // The phone asks once and still receives every later packet.
+  for (let seq=1;seq<=3;seq++) {
+    wall.send(seq,0,28+seq);
+    await until(()=>phone.got.some(([n,,size])=>n===seq && size===28+seq));
+  }
+  // A phone that stops confirming is not flooded.
+  for (let seq=4;seq<=16;seq++) {
+    wall.send(seq,0);
+    await new Promise(resolve=>setTimeout(resolve,70));
+  }
+  assert.equal(phone.got.filter(([,,size])=>size).length,10);
+  phone.send(1,10);
+  await until(()=>phone.got.at(-1)[0]===16 && wall.got.some(([seq,ack])=>seq===1 && ack===10));
+  // A confirmation must not replace a message still waiting for a busy database.
+  wall.send(17,0);
+  wall.send(18,0);
+  wall.send(0,1);
+  await until(()=>phone.got.at(-1)[0]===18);
+  phone.socket.dispatchEvent(new Event('close'));
+  wall.send(19,1);
+  const next=open(id,0);
+  next.send(1,18);
+  await until(()=>next.got.some(([seq,,size])=>seq===19 && size));
+  assert.equal(wall.socket.code,undefined);
+  assert.equal((await post({...host,action:'end'})).status,200);
+  await until(()=>next.socket.code===4410);
+});
