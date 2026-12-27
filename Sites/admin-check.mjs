@@ -10,6 +10,7 @@ import {join} from 'node:path';
 import {hostGrant} from '../Server/src/portal.js';
 import {serve} from '../Server/src/server.js';
 import {Match} from '../Server/src/match.js';
+import {roomVerifier} from '../Server/src/room-access.js';
 import {verifier,operators} from '../Server/src/operators.js';
 const testPassword=randomBytes(24).toString('hex');
 import worker from '../Logs/sites/dist/server/index.js';
@@ -69,6 +70,14 @@ async function exercise(browser,site,game,match,setRole) {
     await page.fill('#repeatPassword',confirm);
     await page.click('#savePassword');
   };
+  const checkRoom = (password,status)=>page.evaluate(async password=>{
+    const {derive}=await import('/password.js');
+    const post=body=>fetch('/api/rtc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    const challenge=await (await post({action:'challenge'})).json();
+    const result=await post({action:'create',...await derive(password,challenge)});
+    if (result.ok) await post({action:'end',...await result.json()});
+    return result.status;
+  },password).then(actual=>assert.equal(actual,status));
   const next=randomBytes(24).toString('hex');
   await change(testPassword,next,'different');
   await see('changeResult','일치하지');
@@ -80,6 +89,8 @@ async function exercise(browser,site,game,match,setRole) {
   assert.equal(await page.inputValue('#currentPassword'),'');
   assert.equal(await page.inputValue('#repeatPassword'),'');
   assert.ok(await page.isVisible('#logout'));
+  await checkRoom(testPassword,401);
+  await checkRoom(next,200);
   console.log('owner-only rotation, confirmation and wrong current password OK');
   await page.click('#recover');
   await page.waitForSelector('#recoveryHint:visible');
@@ -100,6 +111,8 @@ async function exercise(browser,site,game,match,setRole) {
   assert.ok(await page.isVisible('#currentPassword'));
   assert.equal(await page.inputValue('#newPassword'),'');
   assert.equal(await page.inputValue('#repeatPassword'),'');
+  await checkRoom(next,401);
+  await checkRoom(recovered,200);
   console.log('owner recovery without current password, cancellation and confirmation OK');
   setRole(null);
   await page.reload();
@@ -408,9 +421,16 @@ async function local(multi) {
   const adminCode=randomBytes(32).toString('hex');
   const match = new Match({fullRoster:true});
   const dir=mkdtempSync(join(tmpdir(),'arena-browser-'));
-  const game=await serve({port:0,screenPort:0,standby:true,multi,adminCode,match,operators:operators(await verifier(testPassword),Date.now,join(dir,'sample.json'))});
+  const initial=await verifier(testPassword);
+  const game=await serve({port:0,screenPort:0,standby:true,multi,adminCode,match,operators:operators(initial,Date.now,join(dir,'sample.json'))});
   let role;
-  const env = {ARENA_OWNER_EMAIL:'owner@example.test',BUCKET:{get:async()=>({json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),start:10,expires:Date.now()+30000,mode:multi?'rooms':'standby',grant:hostGrant(adminCode)})})}};
+  const records = new Map();
+  const env = {ARENA_OWNER_EMAIL:'owner@example.test',ARENA_ROOM_ACCESS:JSON.stringify(await roomVerifier(initial)),BUCKET:{
+    get:key=>key==='current-match.json' ? {json:async()=>({url:'https://admin.trycloudflare.com/join/'+'0'.repeat(24),
+      start:10,expires:Date.now()+30000,mode:multi?'rooms':'standby',grant:hostGrant(adminCode)})} : records.get(key),
+    put:(key,value)=>records.set(key,{etag:crypto.randomUUID(),json:()=>JSON.parse(value)}),
+    delete:key=>records.delete(key),list:()=>({objects:[]})
+  }};
   const realFetch=globalThis.fetch;
   const tunnel='https://admin.trycloudflare.com';
   globalThis.fetch=async (url,opts)=>{

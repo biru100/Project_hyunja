@@ -57,6 +57,11 @@ for (const name of ['match','arena','combat','broadcast','effects','cards','feed
   assets['/src/'+name+'.js'] = script(read('../Server/src/'+name+'.js'));
 }
 assets['/src/rtc-worker.js'] = script(read('rtc-worker.js'));
+assets['/src/room-access.js'] = script(read('../Server/src/room-access.js'));
+assets['/password.js'] = script(read('password.js'));
+const hashWasm = resolve(require.resolve('hash-wasm'),'../..');
+assets['/password-worker.js'] = script('/*\n'+read(resolve(hashWasm,'LICENSE'))+'\n*/\n'+
+  read(resolve(hashWasm,'dist/argon2.umd.min.js'))+'\n'+read('password-worker.js'));
 for (const name of ['phone-view.js','frame.js']) assets['/public/'+name] = script(game(name));
 for (const name of readdirSync(resolve(dir,'../Server/public'))) {
   if (name.endsWith('.js')) assets['/web/'+name] = script(game(name));

@@ -77,16 +77,78 @@ function relay(match,delegated,payload,extra) {
   });
 }
 
-// The signed PC checks the current password. No admin token is requested or accepted.
-async function verifyHost(request,env,password) {
-  if (typeof password!=='string' || !password || new TextEncoder().encode(password).length>128) return empty(400);
+// Web and portable hosts never consult the managed PC announcement. The Site
+// secret contains only a salt and a room-specific key, not the operator tag.
+const encode = text=>new TextEncoder().encode(text);
+const hex = data=>Array.from(new Uint8Array(data),byte=>byte.toString(16).padStart(2,'0')).join('');
+const accessRecord = value=>typeof value?.salt==='string' && /^[a-f0-9]{32}$/.test(value.salt) &&
+  typeof value.key==='string' && /^[a-f0-9]{64}$/.test(value.key);
+
+// Keep owner rotations private even in storage. Reinstalling a new Site secret
+// with a fresh salt starts a new generation, independent of old rotations.
+async function wrappingKey(initial) {
+  const raw = await crypto.subtle.digest('SHA-256',encode('hyunja:wrap:v1:'+initial.key));
+  return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+}
+
+async function roomAccess(env,action) {
+  const initial = JSON.parse(env.ARENA_ROOM_ACCESS || 'null');
+  if (!accessRecord(initial)) return empty(503);
+  const path = 'room-access/'+initial.salt;
+  for (let i=0;i<4;i++) {
+    const item = await env.BUCKET.get(path);
+    const state = item ? await item.json() : {};
+    const result = await action(state,initial);
+    if (result.readOnly) return result.response;
+    const onlyIf = item ? {etagMatches:item.etag} : {etagDoesNotMatch:'*'};
+    if (await env.BUCKET.put(path,JSON.stringify(state),{onlyIf})) return result.response;
+  }
+  return empty(429);
+}
+
+async function rotateAccess(env,{salt,key}) {
+  return roomAccess(env,async (state,initial)=>{
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const box = await crypto.subtle.encrypt({name:'AES-GCM',iv},await wrappingKey(initial),encode(JSON.stringify({salt,key})));
+    state.rotation = {iv:hex(iv),box:hex(box)};
+    state.failures = [];
+    state.used = [];
+    return {response:empty(204)};
+  });
+}
+
+async function verifyHost(request,env,body,path) {
+  const {action,nonce,proof} = body;
+  const challenge = action==='challenge';
+  if (!challenge && (typeof nonce!=='string' || !/^\d{13}-[a-f0-9]{32}$/.test(nonce) ||
+      typeof proof!=='string' || !/^[a-f0-9]{64}$/.test(proof))) return empty(400);
   try {
-    const match = await activeHost(env);
-    if (!match) return empty(503);
-    const {status} = await relay(match,true,{action:'verifyHost',password},{
-      'X-Arena-Source':request.headers.get('cf-connecting-ip') || 'unknown'
+    return await roomAccess(env,async (state,initial)=>{
+      let record = initial;
+      if (state.rotation) {
+        const {iv,box} = state.rotation;
+        const raw = await crypto.subtle.decrypt({name:'AES-GCM',iv:hexBytes(iv)},await wrappingKey(initial),hexBytes(box));
+        record = JSON.parse(new TextDecoder().decode(raw));
+        if (!accessRecord(record)) throw Error();
+      }
+      const now = Date.now();
+      if (challenge) return {readOnly:true,response:Response.json({salt:record.salt,nonce:now+'-'+newId()},{headers})};
+      const issued = Number(nonce.slice(0,13));
+      const used = (state.used || []).filter(id=>Number(id.slice(0,13))+60000>now);
+      if (issued>now+5000 || issued+60000<=now || used.includes(nonce)) return {readOnly:true,response:empty(409)};
+      const source = hex(await crypto.subtle.digest('SHA-256',encode(request.headers.get('cf-connecting-ip') || 'unknown')));
+      if (!(state.until>now)) { state.until=now+60000; state.failures=[]; }
+      const failures = state.failures;
+      if (failures.length>=15 || failures.filter(id=>id===source).length>=5 || used.length>=256)
+        return {readOnly:true,response:empty(429)};
+      const key = await crypto.subtle.importKey('raw',hexBytes(record.key),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+      const ok = await crypto.subtle.verify('HMAC',key,hexBytes(proof),encode(path+':'+nonce));
+      // A conditional write consumes each valid proof once across Worker instances.
+      if (ok) used.push(nonce);
+      else failures.push(source);
+      state.used = used;
+      return {response:empty(ok ? 204 : 401)};
     });
-    return empty([204,401,429,503].includes(status) ? status : 502);
   } catch { return empty(502); }
 }
 
@@ -101,7 +163,8 @@ async function manage(request,env) {
   const owner=!!(uid && email && env.ARENA_OWNER_EMAIL && email.toLowerCase()===env.ARENA_OWNER_EMAIL);
   const token=request.headers.get('x-arena-session');
   if (token!==null && !/^[0-9a-f]{64}$/.test(token)) return empty(401);
-  if (Number(request.headers.get('content-length') || Infinity)>512) return empty(413);
+  const size = Number(request.headers.get('content-length') || Infinity);
+  if (size>768) return empty(413);
   let input;
   try { input = await request.json(); } catch { return empty(400); }
   const {action,round,required,playerId} = input || {};
@@ -109,11 +172,14 @@ async function manage(request,env) {
   const delegated=login || token!==null;
   const begin=action==='beginReset', reset=action==='resetPassword';
   const change=action==='changePassword'||begin||reset;
+  const rotate=change && !begin && !!env.ARENA_ROOM_ACCESS;
+  if (!rotate && size>512) return empty(413);
   if (!owner && !delegated) return empty(uid && email ? 403 : 401);
   if (logout && !token) return empty(401);
   const payload = {action};
   if (change) {
     if (!owner || delegated) return empty(403);
+    if (rotate && !accessRecord(input.roomAccess)) return empty(400);
     if (begin || reset) {
       // Bind both steps to the Site-verified identity. Ignore any owner in the body.
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid));
@@ -162,6 +228,7 @@ async function manage(request,env) {
       const {ticket}=await upstream.json();
       return typeof ticket==='string' && /^[a-f0-9]{64}$/.test(ticket) ? Response.json({ticket},{headers}) : empty(502);
     }
+    if (rotate && upstream.status===204) return await rotateAccess(env,input.roomAccess);
     if (change) return empty([204,400,409,422,429,503].includes(upstream.status) ? upstream.status : 502);
     if (logout && upstream.status===204) return empty(204);
     if (delegated && [401,429,503].includes(upstream.status)) return empty(upstream.status);
@@ -248,9 +315,9 @@ async function signal(request,env,path) {
   if (!body || typeof body !== 'object') return empty(400);
   const {action,room,secret,id,sdp} = body;
   const reply = value => Response.json(value,{headers});
-  if (path === '/api/host-access' || action === 'create') {
+  if (path === '/api/host-access' || action === 'create' || action === 'challenge') {
     if (size > 512) return empty(413);
-    const verified = await verifyHost(request,env,body.password);
+    const verified = await verifyHost(request,env,body,path);
     if (path === '/api/host-access' || verified.status!==204) return verified;
     const room = newId(), secret = newId();
     await bucket.put('rtc/'+room,JSON.stringify({secret,until:Date.now()+liveFor}));

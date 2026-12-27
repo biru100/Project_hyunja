@@ -8,10 +8,12 @@ async function signal(action,body={}) {
   const response = await fetch('/api/rtc',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({action,...body}),redirect:'error',keepalive:action==='end',signal:AbortSignal.timeout(8000)});
   if (!response.ok) {
-    if (action==='create') {
+    if (action==='create' || action==='challenge') {
       if (response.status===401 || response.status===400) throw Error('비밀번호를 확인해 주세요.');
       if (response.status===429) throw Error('시도가 많습니다. 잠시 후 다시 시도해 주세요.');
-      throw Error('운영 PC에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.');
+      if (response.status===409) throw Error('확인 시간이 지났습니다. 비밀번호를 다시 입력해 주세요.');
+      if (response.status===503) throw Error('방 만들기 비밀번호 설정을 확인해 주세요.');
+      throw Error('방 만들기 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
     throw Error(response.status===410 ? closed : '연결 서비스 오류');
   }
@@ -85,6 +87,11 @@ async function join(socket) {
   }
 }
 
+async function createRoom(password) {
+  const [{derive},challenge] = await Promise.all([import('/password.js'),signal('challenge')]);
+  return signal('create',await derive(password,challenge));
+}
+
 function requestRoom(socket) {
   const dialog = document.createElement('dialog');
   dialog.id = 'roomAccess';
@@ -93,7 +100,7 @@ function requestRoom(socket) {
     <h2 id="accessTitle">방 만들기</h2>
     <label for="hostPassword">방 만들기 비밀번호</label>
     <input id="hostPassword" type="password" autocomplete="off" maxlength="128" required autofocus>
-    <p role="status">참가자는 비밀번호 없이 QR이나 링크로 입장합니다.</p>
+    <p role="status">이 탭이 서버가 됩니다. 경기가 끝날 때까지 열어 두세요.</p>
     <div class="row"><a href="/">홈으로</a><button type="submit">방 만들기</button></div>
   </form>`;
   const input = dialog.querySelector('input');
@@ -112,7 +119,7 @@ function requestRoom(socket) {
       if (button.disabled) return;
       button.disabled = input.disabled = true;
       message.textContent = '비밀번호를 확인하고 있습니다.';
-      const pending = signal('create',{password:input.value});
+      const pending = createRoom(input.value);
       input.value = '';
       try {
         const lease = await pending;

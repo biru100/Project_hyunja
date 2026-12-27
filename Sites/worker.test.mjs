@@ -1,6 +1,7 @@
 import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {handle} from './worker.mjs';
+import {roomProof,roomVerifier} from '../Server/src/room-access.js';
 
 beforeEach(t => {
   t.mock.method(globalThis,'fetch',async()=>new Response('<input id="nickname">'));
@@ -365,44 +366,86 @@ test('host download is an attachment with identical bytes on repeated requests',
   assert.equal((await read('POST')).status,405);
 });
 
-test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과 유효 시간을 확인한다',async()=>{
+async function browserSite() {
   const store = new Map();
   const BUCKET = {
     get:key=>store.get(key),
-    put:(key,data)=>store.set(key,{json:()=>JSON.parse(data)}),
+    put(key,data,{onlyIf}={}) {
+      if (onlyIf && (onlyIf.etagDoesNotMatch==='*' ? store.has(key) : store.get(key)?.etag!==onlyIf.etagMatches)) return null;
+      const item = {json:()=>JSON.parse(data),etag:crypto.randomUUID()};
+      store.set(key,item);
+      return item;
+    },
     delete:key=>store.delete(key),
     list:({prefix})=>({objects:[...store.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))})
   };
-  const post = (payload,origin='https://site.test',path='/api/rtc')=>{
+  const record = await roomVerifier({version:1,salt:'01'.repeat(16),hash:'23'.repeat(32)});
+  const env = {BUCKET,ARENA_ROOM_ACCESS:JSON.stringify(record),ARENA_OWNER_EMAIL:'owner@example.test'};
+  const post = (payload,origin='https://site.test',path='/api/rtc',extra={})=>{
     const body = JSON.stringify(payload);
     return handle(new Request('https://site.test'+path,{method:'POST',body,headers:{
-      origin,'content-length':String(body.length),'content-type':'application/json'
-    }}),{BUCKET},{});
+      origin,'content-length':String(body.length),'content-type':'application/json',...extra
+    }}),env,{});
   };
+  const challenge = async()=> (await post({action:'challenge'})).json();
+  const create = async(key=record,path='/api/rtc')=>({action:'create',...await roomProof(key,path,(await challenge()).nonce)});
+  return {post,create,challenge,record,store,BUCKET,env};
+}
+
+test('운영 PC 없이 웹과 Windows 방을 검증하고 만료·중복·다른 용도의 요청을 거절한다',async()=>{
+  const {post,create,record,store,env,challenge} = await browserSite();
+  assert.deepEqual(Object.keys(await challenge()).sort(),['nonce','salt']);
   assert.equal((await post({action:'create'},'https://other.test')).status,403);
-  const create = {action:'create',password:'test-only',url:'https://bad.invalid',token:'fake'};
-  assert.equal((await post(create)).status,503);
-  const grant = 'ab'.repeat(32);
-  BUCKET.put('current-match.json',JSON.stringify({grant,url:matchUrl,expires:Date.now()+60000}));
-  for (const password of [undefined,'',true,'가'.repeat(43)])
-    assert.equal((await post({action:'create',password})).status,400);
+  assert.equal((await post({action:'create',password:'old-client'})).status,400);
+  const portable = await create(record,'/api/host-access');
+  assert.equal((await post(portable)).status,401);
+  assert.equal((await post(portable,undefined,'/api/host-access')).status,204);
+  assert.equal((await post({...portable,nonce:(Date.now()-70000)+'-'+'ab'.repeat(16)})).status,409);
+  const once = await create();
+  assert.deepEqual((await Promise.all([post(once),post(once)])).map(r=>r.status).sort(),[200,409]);
+  assert.equal([...store.keys()].filter(k=>k.startsWith('rtc/')).length,1);
   assert.equal(fetch.mock.callCount(),0);
-  const check = (status)=>fetch.mock.mockImplementationOnce(async (url,opts)=>{
-    assert.equal(url,'https://match.trycloudflare.com/host-session');
-    assert.equal(opts.redirect,'error');
-    assert.equal(opts.headers.Authorization,'Bearer '+grant);
-    assert.deepEqual(JSON.parse(opts.body),{action:'verifyHost',password:create.password});
-    return new Response(null,{status});
-  });
-  for (const status of [401,429,503,200]) {
-    check(status);
-    assert.equal((await post(create)).status,status===200 ? 502 : status);
+  delete env.ARENA_ROOM_ACCESS;
+  assert.equal((await post({action:'challenge'})).status,503);
+  assert.equal((await post(once)).status,503);
+});
+
+test('방 만들기 오입력은 같은 출처 5회, 전체 15회로 제한한다',async()=>{
+  const {post,create,record} = await browserSite();
+  const wrong = {...record,key:'ab'.repeat(32)};
+  for (const ip of ['a','b','c']) {
+    const send = data=>post(data,undefined,undefined,{'cf-connecting-ip':ip});
+    for(let i=0;i<5;i++) assert.equal((await send(await create(wrong))).status,401);
+    assert.equal((await send(await create())).status,429);
   }
-  check(204);
-  assert.equal((await post(create,undefined,'/api/host-access')).status,204);
-  assert.equal(store.size,1);
-  check(204);
-  const host = await (await post(create)).json();
+  assert.equal((await post(await create())).status,429);
+});
+
+test('소유자가 비밀번호를 바꾼 뒤 운영 PC가 꺼져도 새 비밀번호만 허용한다',async()=>{
+  const {post,create,record,BUCKET,store,challenge} = await browserSite();
+  const roomAccess = {...record,salt:'ef'.repeat(16),key:'ab'.repeat(32)};
+  const owner = {'oai-authenticated-user-id':'owner','oai-authenticated-user-email':'owner@example.test'};
+  const change = {action:'changePassword',current:'current',next:'next',roomAccess};
+  const submit = ()=>post(change,undefined,'/api/admin',owner);
+  BUCKET.put('current-match.json',JSON.stringify({grant:'ab'.repeat(32),url:matchUrl,expires:Date.now()+60000}));
+  fetch.mock.mockImplementationOnce(async()=>new Response(null,{status:422}));
+  assert.equal((await submit()).status,422);
+  assert.equal((await challenge()).salt,record.salt);
+  fetch.mock.mockImplementationOnce(async(_,opts)=>{
+    assert.ok(!opts.body.includes(roomAccess.key));
+    return new Response(null,{status:204});
+  });
+  assert.equal((await submit()).status,204);
+  store.delete('current-match.json');
+  assert.equal((await challenge()).salt,roomAccess.salt);
+  assert.ok(!JSON.stringify(BUCKET.get('room-access/'+record.salt).json()).includes(roomAccess.key));
+  assert.equal((await post(await create())).status,401);
+  assert.equal((await post(await create(roomAccess))).status,200);
+});
+
+test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과 유효 시간을 확인한다',async()=>{
+  const {post,create,BUCKET} = await browserSite();
+  const host = await (await post(await create())).json();
   assert.deepEqual(Object.keys(host).sort(),['room','secret']);
   assert.deepEqual(Object.keys(BUCKET.get('rtc/'+host.room).json()).sort(),['secret','until']);
   const {room} = host;

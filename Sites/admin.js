@@ -141,7 +141,12 @@ $('changeForm').onsubmit=async event=>{
   $('recover').disabled=$('savePassword').disabled=true;
   feedback('저장 중입니다.',false);
   let status;
-  try { status=(await securityRequest(body)).status; } catch {}
+  try {
+    const {derive}=await import('/password.js');
+    const roomAccess=await derive(next);
+    if(version!==securityVersion) return;
+    status=(await securityRequest(JSON.stringify({...JSON.parse(body),roomAccess}))).status;
+  } catch {}
   if(version!==securityVersion) return;
   securityMode();
   if (status===204) {

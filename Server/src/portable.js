@@ -1,4 +1,7 @@
 import {spawn} from 'node:child_process';
+import {argon2} from 'node:crypto';
+import {promisify} from 'node:util';
+import {roomVerifier,roomProof} from './room-access.js';
 import {serve} from './server.js';
 import {quickTunnel} from './tunnel.js';
 import {portalUrl} from './portal.js';
@@ -6,14 +9,25 @@ import {readPassword} from './password-input.js';
 
 // Verify once before opening either listener or starting the tunnel.
 export async function openRoom(openTunnel,password,request=fetch) {
-  const response = await request(portalUrl+'/api/host-access',{
+  const path = '/api/host-access';
+  const post = body=>request(portalUrl+path,{
     method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
     headers:{'Content-Type':'application/json',Origin:portalUrl},
-    body:JSON.stringify({password})
+    body:JSON.stringify(body)
   }).catch(()=>null);
+  const unavailable = '비밀번호를 확인할 수 없습니다. 홈페이지 연결을 확인해 주세요.';
+  if (!password || Buffer.byteLength(password)>128) throw Error('방 만들기 비밀번호를 확인해 주세요.');
+  const challenge = await post({action:'challenge'});
+  if (challenge?.status!==200) throw Error(unavailable);
+  const {salt,nonce} = await challenge.json().catch(()=>({}));
+  if (!/^[a-f0-9]{32}$/.test(salt) || !/^\d{13}-[a-f0-9]{32}$/.test(nonce)) throw Error(unavailable);
+  const tag = await promisify(argon2)('argon2id',{message:Buffer.from(password),nonce:Buffer.from(salt,'hex'),
+    parallelism:1,memory:65536,passes:3,tagLength:32});
+  const record = await roomVerifier({version:1,salt,hash:tag.toString('hex')});
+  const response = await post(await roomProof(record,path,nonce));
   if (response?.status===401 || response?.status===400) throw Error('방 만들기 비밀번호를 확인해 주세요.');
   if (response?.status===429) throw Error('시도가 많습니다. 잠시 후 다시 시도해 주세요.');
-  if (response?.status!==204) throw Error('비밀번호를 확인할 수 없습니다. 운영 PC와 인터넷 연결을 확인해 주세요.');
+  if (response?.status!==204) throw Error(unavailable);
   return serve({port:0, screenPort:0, openTunnel});
 }
 
