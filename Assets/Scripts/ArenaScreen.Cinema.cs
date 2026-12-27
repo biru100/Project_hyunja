@@ -206,25 +206,37 @@ namespace Hyunja
             DrawObserverInvite(1150, 124, true);
         }
 
+        Texture2D SectArt(string sect) => sect switch
+        {
+            "hwasan" => hwasanArt,
+            "shaolin" => shaolinArt,
+            "tang" => tangArt,
+            _ => null
+        };
+
         void DrawResult(float age)
         {
             var result = state.result;
             bool won = result.winner > 0;
+            var champion = won ? SectArt(result.sect) : null;
+            float center = champion ? 817 : 720;
             float lift = Mathf.SmoothStep(26, 0, age / .85f);
-            GUI.DrawTexture(new Rect(215, 180, 1010, 635), resultPaper);
-            GUI.DrawTexture(new Rect(655, 129, 130, 130), medallion);
-            Label(659, 176, 122, "종막", 24, Vermilion, Center);
-            Label(290, 266, 860, "최 종 판 정", 23, Jade, Center);
+            GUI.DrawTexture(new Rect(center - 426, 148, 852, 670), resultPaper);
+            if (champion)
+                GUI.DrawTexture(new Rect(-94, 111 + lift, 554, 698), champion, ScaleMode.ScaleToFit);
+            GUI.DrawTexture(new Rect(center - 65, 88, 130, 130), medallion);
+            Label(center - 61, 135, 122, "종막", 24, Vermilion, Center);
+            Label(center - 260, 213, 520, "최 종 판 정", 23, Jade, Center);
             string title = won ? result.nickname + " 우승" : "무승부";
-            int size = title.Length > 10 ? 52 : 72;
-            Label(250, 355 - size * .5f + lift, 940, title, size, Vermilion, Center);
+            int size = title.Length > 10 ? 46 : 68;
+            Label(center - 380, 283 - size * .5f + lift, 760, title, size, Vermilion, Center);
             if (won && !string.IsNullOrEmpty(result.victoryLine))
             {
-                Label(260, 419, 920, "오랜 망설임 끝에 현자는 말했다.", 22, Ink, Center);
-                text.fontSize = 25;
+                Label(center - 360, 338, 720, "오랜 망설임 끝에 현자는 말했다.", 22, Ink, Center);
+                text.fontSize = 24;
                 text.normal.textColor = Ink;
                 text.wordWrap = true;
-                GUI.Label(new Rect(290, 465, 860, 98), "“" + result.victoryLine + "”", text);
+                GUI.Label(new Rect(center - 365, 371, 730, 107), "“" + result.victoryLine + "”", text);
                 text.wordWrap = false;
             }
             else
@@ -235,30 +247,50 @@ namespace Hyunja
                     "draw" => "동시 탈락 · 직전 체력 동률",
                     _ => "최후의 생존자"
                 };
-                Label(260, 462, 920, reason, 26, Ink, Center);
+                Label(center - 360, 386, 720, reason, 26, Ink, Center);
             }
 
             bool kills = result.topKills?.value > 0;
             bool damage = result.topDamage?.value > 0;
-            if (kills) DrawLeader(damage ? 282 : 507, "최다 킬", result.topKills, "킬");
-            if (damage) DrawLeader(kills ? 733 : 507, "최다 딜", result.topDamage, "");
-            Label(310, 675, 820, $"참가 {state.count}명     ·     전투 {state.tick * room.rules.tickMs / 1000}초", 21, Ink, Center);
+            if (kills) DrawLeader(center - (damage ? 392 : 192), "최다 킬", result.topKills, "킬", age - .2f);
+            if (damage) DrawLeader(center + (kills ? 8 : -192), "최다 딜", result.topDamage, "", age - .36f);
+            Label(center - 370, 680, 740, $"참가 {state.count}명     ·     전투 {state.tick * room.rules.tickMs / 1000}초", 21, Ink, Center);
             if (state.acceptingNext)
             {
-                GUI.DrawTexture(new Rect(1248, 568, 219, 287), invitePaper);
-                DrawCode(1266, 587, 183);
-                Label(1248, 789, 219, "다음 경기 참가", 20, Jade, Center);
-                Label(306, 727, 828, $"다음 경기 방 번호   {state.roomNumber}", 25, Ink, Center);
+                GUI.DrawTexture(new Rect(1260, 546, 219, 287), invitePaper);
+                DrawCode(1278, 565, 183);
+                Label(1260, 767, 219, "다음 경기 참가", 20, Jade, Center);
+                Label(center - 370, 730, 740, $"다음 경기 방 번호   {state.roomNumber}", 25, Ink, Center);
             }
-            else Label(310, 727, 820, "결과를 확인한 뒤 각자 로비로 돌아가세요.", 22, Ink, Center);
+            else Label(center - 370, 730, 740, "결과를 확인한 뒤 각자 로비로 돌아가세요.", 22, Ink, Center);
         }
 
-        void DrawLeader(float x, string category, RoundLeader leader, string unit)
+        void DrawLeader(float x, string category, RoundLeader leader, string unit, float age)
         {
-            GUI.DrawTexture(new Rect(x, 578, 426, 67), lobbyPaper);
-            Label(x + 12, 595, 74, category, 17, Jade);
-            Label(x + 86, 595, 222, leader.nickname, 17, Ink, Center);
-            Label(x + 312, 595, 102, $"{leader.value:N0}{unit}", 17, Vermilion, Right);
+            float y = 490 + Mathf.SmoothStep(20, 0, age / .5f);
+            GUI.DrawTexture(new Rect(x, y, 384, 172), scroll);
+            var art = SectArt(leader.sect);
+            if (art)
+            {
+                // Each full-body painting has a different pose. Frame the face and
+                // shoulders above the scroll's lower rod without stretching the art.
+                float left = leader.sect switch
+                {
+                    "shaolin" => .30f,
+                    "tang" => .235f,
+                    _ => .12f
+                };
+                const float width = .61f;
+                float height = width * art.width / art.height * 166 / 157;
+                GUI.DrawTextureWithTexCoords(new Rect(x + 3, y - 7, 157, 166), art,
+                    new Rect(left, 1 - height, width, height));
+            }
+            float start = x + (art ? 157 : 8);
+            float span = art ? 218 : 368;
+            Label(start, y + 20, span, category, 22, Jade, Center);
+            int size = leader.nickname?.Length > 9 ? 16 : 22;
+            Label(start, y + 80 - size * .5f, span, leader.nickname, size, Ink, Center);
+            Label(start, y + 105, span, $"{leader.value:N0}{unit}", 28, Vermilion, Center);
         }
     }
 }

@@ -25,7 +25,7 @@ function roundLeader(players, stat) {
     if (a.rank !== b.rank) return a.rank < b.rank ? a : b;
     return a.id < b.id ? a : b;
   });
-  if (best[stat] > 0) return {nickname:best.nickname || '#' + best.id, value:best[stat]};
+  if (best[stat] > 0) return {nickname:best.nickname || '#' + best.id, value:best[stat], sect:best.augment};
 }
 
 // Highest first. Ties follow the same order as the round leaders.
@@ -360,6 +360,8 @@ export class Match {
     }
     if (this.result?.winner) {
       const winner = alive.find(p => p.id === this.result.winner);
+      // Recaps can be opened without a live roster or the final battle frame.
+      this.result.sect = winner.augment;
       this.result.nickname = winner.nickname;
       this.result.victoryLine = winner.victoryLine;
     }

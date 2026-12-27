@@ -95,13 +95,28 @@ test('fighters trade attacks at the map edge and the final state freezes', () =>
   assert.deepEqual(m.hits.map(h => [h.from,h.damage]),[[a.id,6],[b.id,5]]);
   assert.equal(m.result.winner,b.id);
   assert.equal(m.result.reason,'survivor');
-  assert.deepEqual(m.result.topKills,{nickname:'#2',value:1});
-  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:6});
+  assert.deepEqual(m.result.topKills,{nickname:'#2',value:1,sect:'hwasan'});
+  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:6,sect:'hwasan'});
   assert.equal(m.choose(b,choose('guard')), 'finished');
   assert.equal(m.join(),null);
   const final = m.snapshot();
   step(m,100);
   assert.deepEqual(m.snapshot(),final);
+});
+
+test('final portraits use the actual winners, even when eliminated names coincide', () => {
+  const m = new Match();
+  m.required = 4;
+  const [winner, rival, killer, dealer] = Array.from({length:4}, () => m.join({nickname:'현자'}));
+  Object.assign(winner,{augment:'hwasan',x:480,y:300});
+  Object.assign(rival,{augment:'hwasan',x:480,y:300,hp:1});
+  Object.assign(killer,{augment:'shaolin',hp:0,rank:3,kills:3});
+  Object.assign(dealer,{augment:'tang',hp:0,rank:4,dealt:1200});
+  step(m,1+RULES.windup);
+  assert.equal(m.result.winner,winner.id);
+  assert.equal(m.result.sect,'hwasan');
+  assert.deepEqual(m.result.topKills,{nickname:'현자',value:3,sect:'shaolin'});
+  assert.deepEqual(m.result.topDamage,{nickname:'현자',value:1200,sect:'tang'});
 });
 
 for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4,'draw',0]]) {
@@ -116,8 +131,9 @@ for (const [hpA,hpB,reason,winner] of [[12,3,'survivor',1],[4,3,'health',1],[4,4
       step(m,1+RULES.windup);
       assert.equal(m.result.reason,reason);
       assert.equal(m.result.winner,winner);
-      assert.deepEqual(m.result.topKills,{nickname:'#1',value:1});
-      if (reason === 'draw') assert.deepEqual(m.result.topDamage,{nickname:'#1',value:4});
+      assert.equal(m.result.sect,winner ? 'hwasan' : undefined);
+      assert.deepEqual(m.result.topKills,{nickname:'#1',value:1,sect:'hwasan'});
+      if (reason === 'draw') assert.deepEqual(m.result.topDamage,{nickname:'#1',value:4,sect:'hwasan'});
       assert.equal(a.hp, reason==='survivor' ? hpA - 6 + 150 : 0);
       assert.equal(a.rank,1);
       assert.equal(b.rank, winner ? 2 : 1);
@@ -135,8 +151,8 @@ test('a bot with a better survival rank wins both ties over a lower player id', 
   Object.assign(b,{hp:4,bot:true,dealt:1});
   step(m,1+RULES.windup);
   assert.deepEqual([a.rank,b.rank,a.kills,b.kills,a.dealt,b.dealt],[2,1,1,1,4,4]);
-  assert.deepEqual(m.result.topKills,{nickname:'봇 2',value:1});
-  assert.deepEqual(m.result.topDamage,{nickname:'봇 2',value:4});
+  assert.deepEqual(m.result.topKills,{nickname:'봇 2',value:1,sect:'hwasan'});
+  assert.deepEqual(m.result.topDamage,{nickname:'봇 2',value:4,sect:'hwasan'});
 });
 
 test('simultaneous attacks on one tick use the HP of all and only the final survivors', () => {
@@ -295,9 +311,11 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
     assert.deepEqual(frame.result,end[0].result);
     assert.equal(frame.result.winner,3);
     assert.equal(frame.result.nickname,'현자3');
+    assert.equal(frame.result.sect,'hwasan');
+    assert.equal(frame.result.topDamage.sect,'hwasan');
     assert.equal(frame.result.victoryLine,'승리 대사 3');
     assert.equal(frame.result.reason,'health');
-    assert.deepEqual(frame.result.topKills,{nickname:'현자3',value:3});
+    assert.deepEqual(frame.result.topKills,{nickname:'현자3',value:3,sect:'hwasan'});
     assert.deepEqual(frame.result.ranking.kills[0],{id:3,nickname:'현자3',value:3});
     assert.equal(frame.result.ranking.damage[0].value,frame.result.topDamage.value);
     assert.equal(frame.result.topDamage.value,Math.max(...match.players.map(p => p.dealt)));
@@ -308,7 +326,8 @@ test('four phones, observer reconnect, target loss, result and a clean local-onl
   assert.ok(end.slice(1).every(frame=>frame.canReturn));
   assert.equal((await closed)[0],4007);
   const recap=await fetch(old,{headers:{Cookie:cookie}});
-  assert.match(await recap.text(),/data-recap=/);
+  const saved = JSON.parse(decodeURIComponent((await recap.text()).match(/data-recap="([^"]+)"/)[1]));
+  assert.deepEqual(saved.result,end[0].result);
   const lobby=game.local+'/room/'+(await back.ready).lobbyId;
   assert.equal((await fetch(lobby)).url,game.url);
   assert.notEqual(game.url,old);

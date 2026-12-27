@@ -324,7 +324,9 @@ async function concurrentHosts(browser,site,game) {
   // countdown all go through the real multi-room server and Site relay.
   const winner=simulation.players[0];
   Object.assign(winner,{rank:1,ended:100,kills:2});
-  simulation.result={winner:winner.id,nickname:winner.nickname,reason:'survivor',finalists:[]};
+  simulation.result={winner:winner.id,nickname:winner.nickname,sect:'hwasan',reason:'survivor',finalists:[],
+    topKills:{nickname:simulation.players[1].nickname,sect:'shaolin',value:3},
+    topDamage:{nickname:simulation.players[2].nickname,sect:'tang',value:846}};
   await host.waitForSelector('#back:visible');
   await projected.locator('#outcome').waitFor();
   await wall.waitForSelector('#outcome:visible');
@@ -336,6 +338,14 @@ async function concurrentHosts(browser,site,game) {
   await phone.waitForSelector('#returnLobby:visible');
   assert.equal(await phone.textContent('#rank'),'1위');
   assert.match(await phone.textContent('#personal'),/2킬/);
+  for (const display of [wall,projected,phone,watcher]) {
+    for (const [id,sect] of [['winnerArt','hwasan'],['killerArt','shaolin'],['dealerArt','tang']]) {
+      const portrait=display.locator('#'+id);
+      await portrait.waitFor({state:'visible'});
+      await portrait.evaluate(img=>img.decode());
+      assert.equal(await portrait.getAttribute('data-sect'),sect);
+    }
+  }
   await phone.screenshot({path:'Logs/phone-recap.png',fullPage:true});
   await host.screenshot({path:'Logs/host-recap.png'});
   // Expiring the operator login must lock the controls, not clear the wall.

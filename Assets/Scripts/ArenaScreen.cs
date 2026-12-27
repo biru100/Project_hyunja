@@ -99,14 +99,14 @@ namespace Hyunja
 
     [Serializable] internal class RoundLeader
     {
-        public string nickname = "";
+        public string nickname = "", sect = "";
         public int value = 0;
     }
 
     [Serializable] internal class RoundResult
     {
         public int winner = 0;
-        public string reason = "", nickname = "", victoryLine = "";
+        public string reason = "", nickname = "", victoryLine = "", sect = "";
         public Finalist[] finalists = Array.Empty<Finalist>();
         public RoundLeader topKills = null, topDamage = null;
     }

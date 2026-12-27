@@ -150,8 +150,8 @@ test('a Shaolin wall collision after ordinary damage grants the same kill reward
   for(let i=0;i<5;i++)m.step();
   assert.deepEqual(m.tickHits.map(h=>h.damage),[18,31]);
   assert.deepEqual([p.kills,p.hp,q.hp],[2,188,0]);
-  assert.deepEqual(m.result.topKills,{nickname:'#1',value:2});
-  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:49});
+  assert.deepEqual(m.result.topKills,{nickname:'#1',value:2,sect:'shaolin'});
+  assert.deepEqual(m.result.topDamage,{nickname:'#1',value:49,sect:'shaolin'});
 });
 
 test('a fatal environmental arrow grants no kill or healing',()=>{

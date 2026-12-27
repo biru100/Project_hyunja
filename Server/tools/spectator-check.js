@@ -145,8 +145,8 @@ try {
   b.hp=0;
   match.tick++;
   match.credits=[{id:a.id,target:b.id,total:1,from:80,to:100}];
-  match.result={reason:'survivor',winner:a.id,nickname:a.nickname,victoryLine:'기다림 끝에',finalists:[],
-    topKills:{nickname:a.nickname,value:1},topDamage:{nickname:b.nickname,value:1250}};
+  match.result={reason:'survivor',winner:a.id,nickname:a.nickname,sect:a.augment,victoryLine:'기다림 끝에',finalists:[],
+    topKills:{nickname:a.nickname,value:1,sect:a.augment},topDamage:{nickname:b.nickname,value:1250,sect:b.augment}};
   await page.waitForSelector('#review');
   assert.equal(await page.evaluate(()=>window.openingTarget),watching);
   assert.ok(await page.evaluate(()=>$('replay').width*$('replay').height<=320*480));
@@ -157,6 +157,18 @@ try {
   assert.equal(await page.textContent('#killer'),a.nickname);
   assert.equal(await page.textContent('#dealer'),b.nickname);
   assert.equal(await page.textContent('#damage'),'1,250');
+  const checkPortraits = async () => {
+    for (const [id,player] of [['winnerArt',a],['killerArt',a],['dealerArt',b]]) {
+      const portrait = page.locator('#'+id);
+      await portrait.waitFor({state:'visible'});
+      await portrait.evaluate(img=>img.decode());
+      const sect = player.augment;
+      assert.equal(await portrait.getAttribute('data-sect'),sect);
+      const file = 'UI_Cinema'+sect[0].toUpperCase()+sect.slice(1)+'.webp';
+      assert.ok((await portrait.getAttribute('src')).endsWith('/'+file));
+    }
+  };
+  await checkPortraits();
   await capture('result');
   await page.setViewportSize({width:640,height:360});
   await capture('result-wide');
@@ -169,6 +181,7 @@ try {
   await page.reload();
   await page.waitForSelector('#historyOpen');
   assert.ok(await page.isHidden('#recapPlay'));
+  await checkPortraits();
   assert.deepEqual(errors,[]);
   console.log('PASS phone stages, selection, reconnect, distance, sides, result, history and replay');
 } finally {

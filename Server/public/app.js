@@ -2647,11 +2647,54 @@ new ResizeObserver(() => {
   draw();
 }).observe(canvas);
 
+// These are also used on /result, where neither the live roster nor the rules need be loaded.
+const resultPortraits = new Map([
+  ['hwasan', ['UI_CinemaHwasan.webp', '화산파']],
+  ['shaolin', ['UI_CinemaShaolin.webp', '소림']],
+  ['tang', ['UI_CinemaTang.webp', '사천당가']]
+]);
+function showPortrait(id, sect) {
+  const image = $(id);
+  const portrait = resultPortraits.get(sect);
+  if (!portrait) {
+    image.hidden = true;
+    image.removeAttribute('src');
+    delete image.dataset.sect;
+    image.alt = '';
+    return;
+  }
+  // The wall may receive the same result repeatedly while the next lobby opens.
+  if (image.dataset.sect === sect) return;
+  const [file, school] = portrait;
+  image.dataset.sect = sect;
+  image.alt = school;
+  image.onerror = () => {
+    if (image.dataset.sect !== sect) return;
+    if (new URL(image.src).origin !== location.origin) image.src = '/' + file;
+    else image.hidden = true;
+  };
+  image.src = new URL(file, assetBase).href;
+  image.hidden = false;
+}
+
 function showOutcome(result) {
-  $('outcome').hidden = !result;
-  if (!result) return;
-  $('outcome').classList.toggle('draw', !result.winner);
+  const outcome = $('outcome');
+  if (!result && outcome.hidden) return;
+  outcome.hidden = !result;
+  if (!result) {
+    // A failed image should be tried again if the same school wins the next round.
+    for (const image of outcome.querySelectorAll('.result-art')) showPortrait(image.id, null);
+    delete outcome.dataset.sect;
+    return;
+  }
+  outcome.classList.toggle('draw', !result.winner);
   const {topKills, topDamage} = result;
+  const sect = result.winner && resultPortraits.has(result.sect) ? result.sect : '';
+  if (sect) outcome.dataset.sect = sect;
+  else delete outcome.dataset.sect;
+  showPortrait('winnerArt', sect);
+  showPortrait('killerArt', topKills?.sect);
+  showPortrait('dealerArt', topDamage?.sect);
   $('leaders').hidden = !topKills && !topDamage;
   $('topKills').hidden = !topKills;
   $('topDamage').hidden = !topDamage;
