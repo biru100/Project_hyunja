@@ -6,8 +6,15 @@ const randomId = () => crypto.randomUUID().replaceAll('-','');
 
 async function signal(action,body={}) {
   const response = await fetch('/api/rtc',{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({action,...body}),keepalive:action==='end',signal:AbortSignal.timeout(8000)});
-  if (!response.ok) throw Error(response.status===410 ? closed : '연결 서비스 오류');
+    body:JSON.stringify({action,...body}),redirect:'error',keepalive:action==='end',signal:AbortSignal.timeout(8000)});
+  if (!response.ok) {
+    if (action==='create') {
+      if (response.status===401 || response.status===400) throw Error('비밀번호를 확인해 주세요.');
+      if (response.status===429) throw Error('시도가 많습니다. 잠시 후 다시 시도해 주세요.');
+      throw Error('운영 PC에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.');
+    }
+    throw Error(response.status===410 ? closed : '연결 서비스 오류');
+  }
   return response.json();
 }
 
@@ -78,8 +85,49 @@ async function join(socket) {
   }
 }
 
-async function host(socket) {
-  const lease = await signal('create');
+function requestRoom(socket) {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'roomAccess';
+  dialog.setAttribute('aria-labelledby','accessTitle');
+  dialog.innerHTML = `<form method="dialog" autocomplete="off">
+    <h2 id="accessTitle">방 만들기</h2>
+    <label for="hostPassword">방 만들기 비밀번호</label>
+    <input id="hostPassword" type="password" autocomplete="off" maxlength="128" required autofocus>
+    <p role="status">참가자는 비밀번호 없이 QR이나 링크로 입장합니다.</p>
+    <div class="row"><a href="/">홈으로</a><button type="submit">방 만들기</button></div>
+  </form>`;
+  const input = dialog.querySelector('input');
+  const button = dialog.querySelector('button');
+  const message = dialog.querySelector('p');
+  document.body.append(dialog);
+  dialog.oncancel = event=>{
+    event.preventDefault();
+    location.replace('/');
+  };
+  socket.dispose = ()=>dialog.remove();
+  dialog.showModal();
+  return new Promise(resolve=>{
+    dialog.onsubmit = async event=>{
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled = input.disabled = true;
+      message.textContent = '비밀번호를 확인하고 있습니다.';
+      const pending = signal('create',{password:input.value});
+      input.value = '';
+      try {
+        const lease = await pending;
+        dialog.remove();
+        resolve(lease);
+      } catch (error) {
+        button.disabled = input.disabled = false;
+        message.textContent = error.name==='Error' ? error.message : '연결을 확인하고 다시 시도해 주세요.';
+        input.focus();
+      }
+    };
+  });
+}
+
+async function host(socket,lease) {
   const url = location.origin+'/play#'+lease.room;
   const qr = qrCode(url);
   const worker = new Worker('/src/rtc-worker.js',{type:'module'});
@@ -203,10 +251,16 @@ globalThis.openBrowserRoom = wall=>{
       showWarning(message);
     }
   };
-  const timeout = setTimeout(()=>{ if (socket.negotiating) socket.fail(unavailable); },25000);
-  Promise.resolve().then(()=>{
+  let timeout;
+  Promise.resolve().then(async ()=>{
     if (!globalThis.RTCPeerConnection || !isSecureContext) return socket.fail('HTTPS와 WebRTC를 지원하는 브라우저에서 열어 주세요.');
-    return wall ? host(socket) : join(socket);
+    const lease = wall && await requestRoom(socket);
+    if (socket.readyState===3) {
+      if (lease) signal('end',lease).catch(()=>{});
+      return;
+    }
+    timeout = setTimeout(()=>{ if (socket.negotiating) socket.fail(unavailable); },25000);
+    return wall ? host(socket,lease) : join(socket);
   }).catch(error=>socket.fail(error.message===closed ? closed :
     wall ? '방 개설에 실패했습니다. 잠시 후 새로고침해 주세요.' : unavailable))
     .finally(()=>{ if (!socket.negotiating) clearTimeout(timeout); });

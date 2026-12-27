@@ -1,12 +1,32 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openRoom} from '../src/portable.js';
+import {portalUrl} from '../src/portal.js';
 import {peer,ticket} from '../tools/peer.js';
 
-test('portable rooms own separate screens, seats and invitations without the portal', async t => {
-  const a = await openRoom(async local=>local);
+test('Windows 방장은 검증이 실패하면 터널을 열지 않는다', async ()=>{
+  let opened=false;
+  for (const status of [200,400,401,429,503,0]) {
+    let sent;
+    const request=async (url,opts)=>{
+      sent={url,opts};
+      if (!status) throw Error('offline');
+      return new Response(null,{status});
+    };
+    await assert.rejects(openRoom(async local=>{opened=true;return local;},'sample',request),/비밀번호|시도가 많습니다/);
+    assert.equal(opened,false);
+    assert.equal(sent.url,portalUrl+'/api/host-access');
+    assert.equal(sent.opts.redirect,'error');
+    assert.equal(sent.opts.method,'POST');
+    assert.deepEqual(JSON.parse(sent.opts.body),{password:'sample'});
+  }
+});
+
+test('verified portable rooms own separate screens, seats and invitations', async t => {
+  const verified = async()=>new Response(null,{status:204});
+  const a = await openRoom(async local=>local,'sample',verified);
   t.after(a.close);
-  const b = await openRoom(async local=>local);
+  const b = await openRoom(async local=>local,'sample',verified);
   t.after(b.close);
   assert.notEqual(a.local,b.local);
   assert.notEqual(a.screen,b.screen);

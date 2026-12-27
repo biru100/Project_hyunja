@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {readPassword} from './password-input.js';
 import {promisify} from 'node:util';
 import {readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
@@ -112,7 +113,7 @@ export function operators(config,clock=Date.now,path) {
         return await replacePassword(next);
       } finally {busy=false;}
     },
-    async login(password,source) {
+    async login(password,source,issueSession=true) {
       if(typeof password!=='string' || !password || Buffer.byteLength(password)>128) return {status:400};
       const now=clock();
       prune(now);
@@ -128,6 +129,8 @@ export function operators(config,clock=Date.now,path) {
           sources.set(key,(sources.get(key)||0)+1);
           return {status:401};
         }
+        // A room check shares login throttling but never grants console access.
+        if(!issueSession) return {status:204};
         if(sessions.size>=16) return {status:429};
         const token=crypto.randomBytes(32).toString('hex');
         sessions.set(fingerprint(token),{idle:now+idle,end:now+absolute,window:now,count:0});
@@ -155,26 +158,8 @@ export function operators(config,clock=Date.now,path) {
 async function configure() {
   if(!process.stdin.isTTY || !process.env.LOCALAPPDATA || typeof crypto.argon2!=='function')
     throw Error('Use an interactive terminal with Node.js 24.7+.');
-  const input=process.stdin;
-  input.setRawMode(true);
-  input.setEncoding('utf8');
-  let value='';
-  try {
-    console.log('Enter new operator password (hidden)');
-    for await (const chunk of input.iterator({destroyOnReturn:false})) {
-      for (const c of chunk) {
-        if(c==='\u0003') throw Error('Cancelled');
-        if(c==='\r'||c==='\n') {
-          saveRecord(location(),await verifier(value));
-          console.log('Operator verifier stored. Restart the service to apply.');
-          return;
-        }
-        if(c==='\b'||c==='\x7f')value=value.slice(0,-1);
-        else if(c>=' ')value+=c;
-        if(value.length>128) throw Error('Input too long.');
-      }
-    }
-  } finally {input.setRawMode(false);input.pause();}
+  saveRecord(location(),await verifier(await readPassword('Enter new operator password (hidden)')));
+  console.log('Operator verifier stored. Restart the service to apply.');
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href && process.argv[2]==='--configure')
   configure().then(()=>process.exit(0),()=>{console.error('Password was not configured. Check the input and trusted installation.');process.exit(1);});

@@ -18,7 +18,10 @@ test('operator verification rejects malformed configuration and limits retries',
   let now=0;
   const auth=operators(config,()=>now);
   assert.deepEqual(await auth.login('x'.repeat(129),'a'),{status:400});
-  for(let n=0;n<5;n++) assert.deepEqual(await auth.login('wrong','a'),{status:401});
+  assert.deepEqual(await auth.login(password,'a',false),{status:204});
+  assert.deepEqual(await auth.login('wrong','a',false),{status:401});
+  for(let n=0;n<4;n++) assert.deepEqual(await auth.login('wrong','a'),{status:401});
+  assert.deepEqual(await auth.login(password,'a',false),{status:429});
   assert.deepEqual(await auth.login(password,'a'),{status:429});
   now+=minute;
   const login=auth.login(password,'a');
@@ -69,6 +72,10 @@ test('only the owner relay can rotate the password without touching an open matc
   const status=async()=> (await post({action:'status'})).json();
   const lobby=await (await post({action:'open',required:2,round:(await status()).round})).json();
   const next=randomBytes(24).toString('hex');
+  const verify = value=>post({action:'verifyHost',password:value},'/host-session');
+  const checked=await verify(password);
+  assert.equal(checked.status,204);
+  assert.equal(await checked.text(),'');
   const action={action:'changePassword',current:password,next};
   const headers={'X-Arena-Session':session};
   assert.equal((await post(action,'/host-session',headers)).status,403);
@@ -81,6 +88,8 @@ test('only the owner relay can rotate the password without touching an open matc
   assert.equal((await post(action)).status,204);
   assert.equal(auth.authorize(session,'status'),401);
   assert.equal(auth.authorize(other,'open'),401);
+  assert.equal((await verify(password)).status,401);
+  assert.equal((await verify(next)).status,204);
   assert.deepEqual(await status(),lobby);
   assert.equal((await auth.login(password)).status,401);
   assert.equal((await auth.login(next)).status,200);

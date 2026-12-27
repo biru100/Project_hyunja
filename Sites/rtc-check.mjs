@@ -2,14 +2,29 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import worker from '../Logs/sites/dist/server/index.js';
+import {serve} from '../Server/src/server.js';
+import {openRoom} from '../Server/src/portable.js';
+import {hostGrant} from '../Server/src/portal.js';
+import {operators,verifier} from '../Server/src/operators.js';
 
 const require = createRequire(new URL('../Server/package.json',import.meta.url));
 const {chromium} = require('playwright-core');
 const {PNG} = require('pngjs');
 const jsQR = require('jsqr');
+const password = crypto.randomUUID();
+const adminCode = crypto.randomUUID().replaceAll('-','').repeat(2);
+const game = await serve({port:0,screenPort:0,standby:true,adminCode,operators:operators(await verifier(password))});
+const tunnel = 'https://rtc-test.trycloudflare.com';
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url,options)=>realFetch(url===tunnel+'/host-session' ? game.local+'/host-session' : url,options);
 const records = new Map();
 const BUCKET = {
-  async get(key) { return records.get(key); },
+  async get(key) {
+    if (key==='current-match.json') return {json:async()=>({
+      url:tunnel+'/join/'+'0'.repeat(24),grant:hostGrant(adminCode),expires:Date.now()+30000
+    })};
+    return records.get(key);
+  },
   async put(key,value,options) {
     if (options && records.get(key)?.etag!==options.onlyIf.etagMatches) return null;
     records.set(key,{json:async()=>JSON.parse(value),etag:crypto.randomUUID()});
@@ -34,6 +49,13 @@ const origin = 'http://127.0.0.1:'+server.address().port;
 const errors = [];
 let browser;
 try {
+  const portal = (url,options)=>worker.fetch(new Request(url,{
+    ...options,headers:{...options.headers,'content-length':String(Buffer.byteLength(options.body))}
+  }),{BUCKET});
+  const portable = await openRoom(async local=>local,password,portal);
+  await portable.close();
+  assert.equal(records.size,0);
+  console.log('Windows host verification via Worker and operator PC OK');
   browser = await chromium.launch({channel:'chrome'});
   async function makePage(phone=false) {
     const page = await browser.newPage(phone ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} : {});
@@ -46,7 +68,24 @@ try {
   const host = await makePage();
   await host.goto(origin);
   await host.click('.web-host');
+  await host.waitForSelector('#hostPassword');
+  await host.locator('#roomAccess').screenshot({path:'Logs/room-access.png'});
+  assert.equal(records.size,0);
+  await host.keyboard.press('Escape');
+  await host.waitForURL(origin+'/');
+  await host.goto(origin+'/host');
+  await host.fill('#hostPassword','wrong-test-value');
+  await host.press('#hostPassword','Enter');
+  await host.waitForFunction(()=>document.querySelector('#roomAccess p')?.textContent.includes('확인해 주세요'));
+  assert.equal(await host.inputValue('#hostPassword'),'');
+  assert.equal(records.size,0);
+  assert.ok(await host.isHidden('#qr'));
+  await host.fill('#hostPassword',password);
+  await host.click('#roomAccess button');
   await host.waitForSelector('#qr:visible');
+  assert.equal(records.size,1);
+  assert.ok(await host.isHidden('#roomAccess'));
+  console.log('host password, cancellation and retry OK');
   const link = await host.getAttribute('#link','href');
   assert.match(link,/\/play#[a-f0-9]{32}$/);
   const qr = PNG.sync.read(Buffer.from((await host.getAttribute('#qr','src')).split(',')[1],'base64'));
@@ -143,4 +182,6 @@ try {
 } finally {
   await browser?.close();
   server.close();
+  globalThis.fetch = realFetch;
+  await game.close();
 }

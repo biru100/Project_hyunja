@@ -60,7 +60,7 @@ assets['/src/rtc-worker.js'] = script(read('rtc-worker.js'));
 for (const name of ['phone-view.js','frame.js']) assets['/public/'+name] = script(game(name));
 for (const name of readdirSync(resolve(dir,'../Server/public'))) {
   if (name.endsWith('.js')) assets['/web/'+name] = script(game(name));
-  if (name.endsWith('.css')) assets['/web/'+name] = ['text/css',game(name)];
+  if (name.endsWith('.css')) assets['/web/'+name] = ['text/css',game(name)+(name==='broadcast.css' ? '\n'+read('host.css') : '')];
   if (name.endsWith('.mp3')) assets['/'+name] = ['audio/mpeg',readFileSync(resolve(dir,'../Server/public',name)).toString('base64'),true];
 }
 assets['/sfx.json'] = ['application/json',game('sfx.json')];
