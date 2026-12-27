@@ -65,7 +65,7 @@ onmessage = ({data:{id,token,data,close,bufferedAmount}}) => {
     return;
   }
   const message = JSON.parse(data);
-  if (message.type === 'startWithBots') room.startWithBots(performance.now());
+  if (message.type === 'startWithBots') room.startWithBots(performance.now(),message.target);
   if (message.type === 'start') room.start(performance.now());
   if (message.type === 'claimVoice' && match.result?.winner && message.round === round && !spoken) {
     spoken = true;

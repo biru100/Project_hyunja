@@ -85,6 +85,7 @@ async function handleHost(req, res, execute, operators, login) {
   if (delegate && command?.action==='logout') return fail(operators.authorize(req.headers['x-arena-session'],'logout'));
   if (!['status','open','start','startWithBots','next','close','kick'].includes(command?.action)) return fail(400);
   const fields = command.action === 'status' ? ['action'] :
+    command.action === 'startWithBots' ? ['action','round','target'] :
     command.action === 'kick' ? ['action','round','playerId'] : ['action','round','required'];
   if (command.action === 'kick' && (!Number.isSafeInteger(command.playerId) || command.playerId < 1)) return fail(400);
   if (Object.keys(command).some(field => !fields.includes(field))) return fail(400);

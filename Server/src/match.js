@@ -106,10 +106,10 @@ export class Match {
     return player;
   }
 
-  fillWithBots(nextId = Math.max(0, ...this.players.map(p => p.id)) + 1, randomize = false) {
+  fillWithBots(nextId = Math.max(0, ...this.players.map(p => p.id)) + 1, randomize = false, target = this.required) {
     const random = this.random ?? Math.random;
     const modes = ['attack','guard','evade'];
-    while (this.canJoin && this.players.length < this.required) {
+    while (this.canJoin && this.players.length < target) {
       const id = nextId++;
       const bot = this.join({id,nickname:'봇 ' + id});
       bot.bot = true;

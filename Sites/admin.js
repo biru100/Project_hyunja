@@ -218,10 +218,12 @@ function canKick(s,p) {
   return ['waiting','selection','zone','battle'].includes(s.phase) &&
     Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked && !p.bot;
 }
+const capacity = Number($('required').max);
+function botTarget(s) { return s.count < s.required ? s.required : capacity; }
 function applicable(s,input,person) {
   if (!s || !input || s.round !== input.round) return false;
   if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
-  if (input.action === 'startWithBots') return commandFor(s)==='start' && s.count < s.required;
+  if (input.action === 'startWithBots') return commandFor(s)==='start' && s.count < capacity && input.target === botTarget(s);
   if (input.action === 'kick') {
     const p = s.roster.find(row=>row.id === input.playerId);
     return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
@@ -316,7 +318,8 @@ function display(s) {
   $('hint').textContent = hints[s.phase] + (s.bots ? ' · 봇 '+s.bots+'명 포함' : '');
   $('endRoom').hidden = !['waiting','finished'].includes(s.phase);
   $('endRoom').disabled = false;
-  $('startWithBots').hidden = action !== 'start' || !missing;
+  $('startWithBots').hidden = action !== 'start' || s.count >= capacity;
+  $('startWithBots').textContent = botTarget(s)+'명까지 '+labels.startWithBots;
   $('startWithBots').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
@@ -446,9 +449,9 @@ for (const button of document.querySelectorAll('[data-n]')) button.onclick = () 
   presets();
 };
 $('startWithBots').onclick = () => {
-  pending = {round:state.round,action:'startWithBots'};
+  pending = {round:state.round,action:'startWithBots',target:botTarget(state)};
   $('question').textContent = labels.startWithBots;
-  $('explain').textContent = '5초 뒤 확정된 참가자를 우선하고 '+state.required+'명까지 빈자리를 랜덤 봇으로 채울까요?';
+  $('explain').textContent = '5초 뒤 확정된 참가자를 우선하고 '+pending.target+'명까지 빈자리를 랜덤 봇으로 채울까요?';
   $('confirm').textContent = labels.startWithBots;
   dialog.showModal();
 };

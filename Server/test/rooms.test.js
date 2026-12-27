@@ -40,6 +40,20 @@ async function join(url,nickname) {
 }
 const target=async url=>(await fetch(url,{redirect:'manual'})).headers.get('location');
 
+test('host can fill to capacity after two registrations and stale targets are rejected',async t=>{
+  const {manager,game}=await fixture(t);
+  const host=manager();
+  const room=await host('open',(await host()).round,{required:2});
+  await join(game.url,'첫째');
+  await join(game.url,'둘째');
+  await host('startWithBots',room.round,{target:2},409);
+  const state=await host('startWithBots',room.round,{target:150});
+  assert.equal(state.phase,'countdown');
+  assert.equal(state.bots,148);
+  assert.equal(state.required,2);
+  assert.deepEqual(state.roster.map(p=>p.nickname),['첫째','둘째']);
+});
+
 test('remote display links are read-only, separate from admission and expire with the room',async t=>{
   const {manager,game}=await fixture(t);
   const host=manager();

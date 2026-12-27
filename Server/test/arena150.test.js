@@ -35,7 +35,7 @@ test('random start fills only missing seats at the deadline and preserves human 
   assert.equal(bot.mode,'attack');
 });
 
-test('empty room can launch a two-bot battle, full room keeps normal start', () => {
+test('empty room can launch a two-bot battle, only a capacity crowd blocks bot start', () => {
   const room = new Room(new Match());
   assert.ok(room.startWithBots(0));
   room.step(5000);
@@ -43,8 +43,27 @@ test('empty room can launch a two-bot battle, full room keeps normal start', () 
   assert.equal(room.match.bots,2);
   const full = new Room(new Match());
   for (const nickname of ['A','B']) full.save(full.enter(nickname),{nickname,victoryLine:''},0);
+  for (let i=2; i<RULES.capacity; i++) full.save(full.enter(i),{nickname:String(i),victoryLine:''},0);
   assert.equal(full.startWithBots(0),false);
   assert.ok(full.start(0));
+});
+
+test('meeting the minimum still allows bots without changing the next round minimum', () => {
+  const room = new Room(new Match());
+  const people = ['A','B','C'].map(name=>room.enter(name));
+  const save = i=>room.save(people[i],{nickname:String(i),victoryLine:''},100);
+  save(0);
+  save(1);
+  assert.equal(room.startWithBots(100,2),false);
+  assert.ok(room.startWithBots(100,RULES.capacity));
+  assert.equal(room.snapshot(101).bots,RULES.capacity-2);
+  save(2);
+  room.step(5100);
+  assert.equal(room.match.required,2);
+  assert.equal(room.match.players.length,RULES.capacity);
+  assert.equal(room.match.bots,RULES.capacity-3);
+  assert.ok(people.every(m=>m.player && !m.player.bot));
+  assert.equal(room.snapshot(5100).selecting,3);
 });
 
 test('only the local host can start a short room with random bots', async t => {
