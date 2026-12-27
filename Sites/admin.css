@@ -97,6 +97,8 @@ body.managing #console{width:100%;padding:10px;border-width:16px}
   body.live:has(#back:not([hidden])) #liveWall{height:calc(100% - 80px)}
 }
 dialog{width:min(398px,92vw);padding:12px;overflow:auto}
+#botSize { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 18px }
+#botSeats { font:inherit; color:#493419; background:#fff6e1; padding:8px 14px; border:1px solid #93794d; border-radius:6px; min-height:44px }
 dialog p{margin:14px 0 22px}
 dialog button,dialog .primary{flex:1;margin:0}
 @media(max-width:760px){

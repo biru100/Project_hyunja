@@ -139,8 +139,8 @@ let ws, rules, me, roomKey, info, nicknames = {}, frame, seq = 0, confirmed = 0,
 let reconnect, attempt = 0, lastUpdate, stopped = false;
 let sent = 0, fast = 0, lastInput = 0;
 
-function botTarget(state) {
-  return state.count < state.required ? state.required : rules.capacity;
+function updateBotSeats(state) {
+  for (const option of $('botSeats').options) option.disabled = Number(option.value) <= state.count;
 }
 
 function label(id, value) {
@@ -595,8 +595,16 @@ if (wall) {
     }
   });
   $('startWithBots').addEventListener('click', () => {
-    if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN)
-      ws.send(JSON.stringify({type:'startWithBots', key:roomKey, target:botTarget(frame)}));
+    if (frame?.phase !== 'waiting') return;
+    updateBotSeats(frame);
+    const preferred = frame.count < frame.required ? frame.required : rules.capacity;
+    $('botSeats').value = [...$('botSeats').options].find(o=>Number(o.value)>=preferred).value;
+    $('botStart').showModal();
+  });
+  $('confirmBots').addEventListener('click', () => {
+    const target = Number($('botSeats').value);
+    if (frame?.phase === 'waiting' && target > frame.count && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({type:'startWithBots', key:roomKey, target}));
   });
   $('start').addEventListener('click', () => {
     if (frame?.phase === 'waiting' && ws.readyState === WebSocket.OPEN) {
@@ -2997,7 +3005,10 @@ function showWall(state) {
   if ($('botSetup').hidden && $('botDialog').open) $('botDialog').close();
   label('bots',state.bots ? '봇 ' + state.bots + '명 포함' : '');
   $('startWithBots').hidden = !roomKey || !waiting || state.count >= rules.capacity;
-  if (waiting) label('startWithBots', botTarget(state) + '명까지 봇을 채워서 시작');
+  if ($('botStart').open) {
+    if ($('startWithBots').hidden || Number($('botSeats').value) <= state.count) $('botStart').close();
+    else updateBotSeats(state);
+  }
   $('start').hidden = !roomKey || !waiting;
   $('start').disabled = !roomKey || !waiting || state.count < state.required;
   label('start', state.count < state.required ? state.required + '명 모이면 시작 가능' : '게임 시작');

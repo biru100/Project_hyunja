@@ -125,6 +125,12 @@
       <div class="log"><h2>최근 전투</h2><div id="hit">첫 타격을 기다리는 중</div></div>
     </aside>
   </main>
+  <dialog id="botStart" aria-labelledby="botStartTitle">
+    <h2 id="botStartTitle">봇을 채워서 시작</h2>
+    <p>5초 뒤 참가자를 우선하고 빈자리를 랜덤 봇으로 채웁니다.</p>
+    <label id="botSize">참가자 포함 총인원 <select id="botSeats"><option value="2">2명</option><option value="10">10명</option><option value="50">50명</option><option value="100">100명</option><option value="150">150명</option></select></label>
+    <form method="dialog" class="row"><button autofocus>취소</button><button id="confirmBots">시작</button></form>
+  </dialog>
   <dialog id="botDialog" aria-labelledby="botTitle">
     <form method="dialog" id="botForm">
       <h2 id="botTitle">봇 전용 테스트</h2>

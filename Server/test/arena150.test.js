@@ -35,6 +35,22 @@ test('random start fills only missing seats at the deadline and preserves human 
   assert.equal(bot.mode,'attack');
 });
 
+test('bot targets apply to this battle independently of the lobby minimum', () => {
+  for (const target of [2,10,50,100,150]) {
+    const match = new Match({fullRoster:true});
+    const room = new Room(match);
+    for (const invalid of [1,3,151,'10',null]) assert.equal(room.startWithBots(0,invalid),false);
+    assert.ok(room.startWithBots(0,target));
+    assert.equal(room.snapshot(1).bots,target);
+    room.step(5000);
+    assert.equal(room.snapshot(5000).phase,'battle');
+    assert.equal(match.players.length,target);
+    match.step();
+    assert.equal(match.tick,1);
+    assert.equal(match.required,150);
+  }
+});
+
 test('empty room can launch a two-bot battle, only a capacity crowd blocks bot start', () => {
   const room = new Room(new Match());
   assert.ok(room.startWithBots(0));

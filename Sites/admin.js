@@ -224,16 +224,22 @@ function canKick(s,p) {
     Number.isSafeInteger(p.id) && p.id > 0 && !p.kicked && !p.bot;
 }
 const capacity = Number($('required').max);
-function botTarget(s) { return s.count < s.required ? s.required : capacity; }
+function updateBotSeats(s) {
+  for (const option of $('botSeats').options) option.disabled = Number(option.value) <= s.count;
+}
 function applicable(s,input,person) {
   if (!s || !input || s.round !== input.round) return false;
   if (input.action === 'close') return ['waiting','finished'].includes(s.phase);
-  if (input.action === 'startWithBots') return commandFor(s)==='start' && s.count < capacity && input.target === botTarget(s);
+  if (input.action === 'startWithBots') return commandFor(s)==='start' && input.target > s.count && input.target <= capacity;
   if (input.action === 'kick') {
     const p = s.roster.find(row=>row.id === input.playerId);
     return p && canKick(s,p) && p.nickname === person.nickname && p.online === person.online;
   }
   return input.action === commandFor(s) && (input.action !== 'start' || s.count >= s.required);
+}
+function showConfirmation() {
+  $('botSize').hidden = pending.action !== 'startWithBots';
+  dialog.showModal();
 }
 function kick(p) {
   if (!canKick(state,p) || (busy && busy !== 'status')) return;
@@ -243,7 +249,7 @@ function kick(p) {
   $('explain').textContent = '#'+p.id+' '+p.nickname+' 님을 퇴장시킬까요? 이 브라우저는 이번 경기에 다시 입장할 수 없습니다. '+
     (state.phase === 'waiting' ? '참가 자리가 비게 됩니다.' : '전장에 남은 현자는 자동으로 전투를 계속합니다.');
   $('confirm').textContent = labels.kick;
-  dialog.showModal();
+  showConfirmation();
 }
 async function copyLink(button,url,label) {
   if (!url) return;
@@ -324,7 +330,7 @@ function display(s) {
   $('endRoom').hidden = !['waiting','finished'].includes(s.phase);
   $('endRoom').disabled = false;
   $('startWithBots').hidden = action !== 'start' || s.count >= capacity;
-  $('startWithBots').textContent = botTarget(s)+'명까지 '+labels.startWithBots;
+  if (dialog.open && pending?.action === 'startWithBots') updateBotSeats(s);
   $('startWithBots').disabled = false;
   $('command').hidden = !action;
   $('command').disabled = action === 'start' && missing > 0;
@@ -453,12 +459,16 @@ for (const button of document.querySelectorAll('[data-n]')) button.onclick = () 
   $('required').value = button.dataset.n;
   presets();
 };
+$('botSeats').onchange = () => { pending.target = Number($('botSeats').value); };
 $('startWithBots').onclick = () => {
-  pending = {round:state.round,action:'startWithBots',target:botTarget(state)};
+  updateBotSeats(state);
+  const preferred = state.count < state.required ? state.required : capacity;
+  $('botSeats').value = [...$('botSeats').options].find(o=>Number(o.value)>=preferred).value;
+  pending = {round:state.round,action:'startWithBots',target:Number($('botSeats').value)};
   $('question').textContent = labels.startWithBots;
-  $('explain').textContent = '5초 뒤 확정된 참가자를 우선하고 '+pending.target+'명까지 빈자리를 랜덤 봇으로 채울까요?';
+  $('explain').textContent = '5초 뒤 확정된 참가자를 우선하고 빈자리를 랜덤 봇으로 채웁니다.';
   $('confirm').textContent = labels.startWithBots;
-  dialog.showModal();
+  showConfirmation();
 };
 $('command').onclick = () => {
   const action = commandFor(state);
@@ -477,7 +487,7 @@ $('command').onclick = () => {
     '지금 참가 접수를 마감하고 5초 뒤 무공 선택을 시작할까요?' :
     (action === 'next' ? '이전 경기 결과를 닫습니다. ' : '')+'최소 '+pending.required+'명으로 새 대기실을 열까요?';
   $('confirm').textContent = labels[action];
-  dialog.showModal();
+  showConfirmation();
 };
 $('cancel').onclick = () => dialog.close();
 $('confirm').onclick = () => {
@@ -489,7 +499,7 @@ $('endRoom').onclick = () => {
   $('question').textContent = '방 닫기';
   $('explain').textContent = '현재 경기의 참가 명단과 결과를 지우고 모든 연결을 종료할까요? PC 서버는 다음 방을 열 수 있도록 대기합니다.';
   $('confirm').textContent = '방 닫기';
-  dialog.showModal();
+  showConfirmation();
 };
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden) clearTimeout(poll);

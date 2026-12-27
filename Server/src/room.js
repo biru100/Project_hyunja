@@ -107,10 +107,9 @@ export class Room {
 
   startWithBots(now, target) {
     const count = this.roster.length;
-    const seats = count < this.match.required ? this.match.required : RULES.capacity;
+    if (target !== undefined && ![2,10,50,100,150].includes(target)) return false;
+    const seats = target ?? (count < this.match.required ? this.match.required : RULES.capacity);
     if (!this.waiting || this.fillBots || count >= seats) return false;
-    // Reject stale confirmations instead of silently changing the requested game size.
-    if (target !== undefined && target !== seats) return false;
     this.botTarget = seats;
     this.fillBots = true;
     this.randomBots = true;

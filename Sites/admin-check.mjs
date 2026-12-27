@@ -214,7 +214,7 @@ async function concurrentHosts(browser,site,game) {
   let simulation;
   const snapshot=Match.prototype.snapshot;
   const capture=mock.method(Match.prototype,'snapshot',function(){
-    if (this.required===3 && this.players.length===3) simulation=this;
+    if (this.required===3 && this.players.length===10) simulation=this;
     return snapshot.call(this);
   });
   const jsQR=createRequire(new URL('../Server/package.json',import.meta.url))('jsqr');
@@ -285,6 +285,8 @@ async function concurrentHosts(browser,site,game) {
   assert.ok(await host.isDisabled('#command'));
   assert.ok(await host.isHidden('#liveWall'));
   await host.click('#startWithBots');
+  assert.deepEqual(await host.locator('#botSeats option').allTextContents(),['2명','10명','50명','100명','150명']);
+  await host.selectOption('#botSeats','10');
   await host.click('#confirm');
   await host.waitForSelector('#startWithBots',{state:'hidden'});
   const projected=host.frameLocator('#liveWall');
@@ -310,10 +312,10 @@ async function concurrentHosts(browser,site,game) {
   assert.ok(await wall.isHidden('#lobby'));
   await host.click('#manage');
   assert.ok(await host.isVisible('#roster'));
-  assert.equal(await host.textContent('#count'),'3');
-  assert.equal(await host.locator('#roster li').count(),3);
+  assert.equal(await host.textContent('#count'),'10');
+  assert.equal(await host.locator('#roster li').count(),10);
   assert.equal(await host.locator('#roster button').count(),1);
-  assert.equal(await host.getByText('랜덤 봇',{exact:true}).count(),2);
+  assert.equal(await host.getByText('랜덤 봇',{exact:true}).count(),9);
   await host.screenshot({path:'Logs/host-live-management.png'});
   await host.click('#manage');
   const watcher=await openPage({viewport:{width:390,height:800}});
@@ -413,11 +415,12 @@ async function concurrentHosts(browser,site,game) {
   await remote.setViewportSize({width:1440,height:900});
   await remote.waitForSelector('#roomCode:visible');
   await first.click('#startWithBots');
+  await first.selectOption('#botSeats','2');
   await first.click('#confirm');
   for (const display of [remote,local]) {
     await display.waitForFunction(()=>/^진행 [1-9]/.test(document.querySelector('#tick').textContent));
     assert.equal(await display.textContent('#roomCode'),number);
-    assert.match(await display.textContent('#count'),/\/ 8명/);
+    assert.match(await display.textContent('#count'),/\/ 2명/);
     assert.ok(await display.isVisible('#map'));
   }
   await remote.screenshot({path:'Logs/host-remote-battle.png'});

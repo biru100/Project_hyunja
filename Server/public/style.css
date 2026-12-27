@@ -186,6 +186,12 @@ aside { display:flex; flex-direction:column; justify-content:space-between; gap:
 #invite { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px }
 #qr { width:min(100%,30vh); aspect-ratio:1; image-rendering:pixelated; border-radius:8px }
 #botSetup, #fill { width:100%; padding:10px; font-size:15px; color:var(--sea); border-color:#427871 }
+#botSize { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 18px }
+#botSeats { font:inherit; color:#493419; background:#fff6e1; padding:8px 14px; border:1px solid #93794d; border-radius:6px; min-height:44px }
+#botStart { width:min(440px,94vw); padding:22px; border:2px solid #93794d; border-radius:14px; color:#493419; background:#f1deb6 }
+#botStart p { margin:14px 0 }
+#botStart button { flex:1 }
+#botStart::backdrop { background:#040c19bf }
 #botDialog { width:min(720px,95vw); color:var(--ink); background:#101f35; border:1px solid var(--edge); border-radius:16px; padding:22px }
 #botDialog::backdrop { background:#040c19bf }
 #botDialog p { color:var(--dim); font-size:14px }

@@ -221,7 +221,12 @@ try {
     if (mixed) assert.equal(await phones[0].evaluate(()=>ws.transport),'webrtc');
     const bots = process.argv.includes('--bots');
     await host.click(bots ? '#startWithBots' : '#start');
-    if (bots) await host.waitForFunction(()=>frame.count===150 && frame.bots===148);
+    if (bots) {
+      assert.ok(await host.isDisabled('#botSeats option[value="2"]'));
+      await host.selectOption('#botSeats','150');
+      await host.click('#confirmBots');
+      await host.waitForFunction(()=>frame.count===150 && frame.bots===148);
+    }
     await Promise.all([host,...phones].map(page=>page.waitForFunction(()=>frame?.phase==='selection')));
     console.log('reconnect and selection OK');
     await Promise.all(phones.map(async page=>{

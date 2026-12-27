@@ -108,6 +108,7 @@ export class Match {
 
   fillWithBots(nextId = Math.max(0, ...this.players.map(p => p.id)) + 1, randomize = false, target = this.required) {
     const random = this.random ?? Math.random;
+    this.botTarget = target;
     const modes = ['attack','guard','evade'];
     while (this.canJoin && this.players.length < target) {
       const id = nextId++;
@@ -170,7 +171,7 @@ export class Match {
   }
 
   step() {
-    if (this.result || this.players.length < this.required) return;
+    if (this.result || this.players.length < (this.botTarget ?? this.required)) return;
     if (!this.tick && this.players.some(p=>!p.augment)) this.assignSects();
     this.tick++;
     this.tickHits.length = 0;
@@ -490,7 +491,7 @@ export class Match {
     }
     return {type:'state', tick:this.tick, count:players.length, swings, cues, feedback, walls:this.walls, images:this.images,
       required:this.required, bots:this.bots,
-      phase:this.result ? 'finished' : players.length < this.required ? 'waiting' : 'battle',
+      phase:this.result ? 'finished' : players.length < (this.botTarget ?? this.required) ? 'waiting' : 'battle',
       result:this.result, canJoin:this.canJoin,
       alive:players.filter(p => p.hp > 0).length, players,
       hazards:this.hazards.active.map(event=>event.data),
