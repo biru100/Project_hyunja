@@ -25,8 +25,8 @@ namespace Hyunja
         RenderTexture straight;
         const int Poses = 6, Cell = 34;
         readonly Sprite[,] frames;
-        // All appearances share the normal, shield and damage materials.
-        readonly Material[] materials = new Material[3];
+        // All appearances share the normal, shield, damage and Diamond Body materials.
+        readonly Material[] materials = new Material[4];
         float arenaScale;
         Vector2 arenaOffset;
         readonly List<SpriteRenderer> bodies = new();

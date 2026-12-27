@@ -12,7 +12,7 @@ const tau = Math.PI * 2;
 const litVariants = 1 + daylight.colours.length * directions * levels;
 // Compact phone snapshots carry a cue's start but omit its end. Use the
 // server's durations in ticks, and always respect an earlier removal.
-const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:60,TU1:24,TU2:60,TU3:12};
+const cueTicks = {HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:80,TU1:24,TU2:60,TU3:12};
 const cueEnd = cue => cue.until ?? cue.start + cueTicks[cue.kind];
 
 function surface(width, height) {
@@ -44,8 +44,9 @@ function footShadow() {
 // Each baked row includes a 1px border. Quantized light directions
 // and strengths keep each fighter to one draw, including while translucent.
 function lightSheet(characters, row) {
-  // The last two strips share the composited hair/body alpha, including dark ink.
-  const variants = litVariants + 2;
+  // Shield, damage and Diamond Body flashes share the composited hair/body alpha.
+  const flashes = [[141,229,255], [255,255,255], [255,220,83]];
+  const variants = litVariants + flashes.length;
   const source = surface(strip,cell).getContext('2d',{willReadFrequently:true});
   source.drawImage(characters,0,row*cell,strip,cell,0,0,strip,cell);
   const pixels = source.getImageData(0,0,strip,cell).data;
@@ -91,12 +92,12 @@ function lightSheet(characters, row) {
     if (!pixels[i+3]) continue;
     const outline = pixels[i]===33 && pixels[i+1]===27 && pixels[i+2]===43;
     const x=i/4%strip, y=Math.floor(i/4/strip);
-    for (let k=0; k<2; k++) {
+    for (let k=0; k<flashes.length; k++) {
       const n = litVariants+k;
       const at = 4*((n%columns)*strip+x+(Math.floor(n/columns)*cell+y)*canvas.width);
-      out[at] = outline ? 33 : k ? 255 : 141;
-      out[at+1] = outline ? 27 : k ? 255 : 229;
-      out[at+2] = outline ? 43 : 255;
+      out[at] = outline ? 33 : flashes[k][0];
+      out[at+1] = outline ? 27 : flashes[k][1];
+      out[at+2] = outline ? 43 : flashes[k][2];
       out[at+3] = 255;
     }
   }

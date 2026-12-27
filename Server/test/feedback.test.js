@@ -30,25 +30,41 @@ test('three blades keep their own cadence while charge and echo share a contact'
     events.push(...p.recentFeedback);
   }
   const rows=events.filter(e=>e.target===q.id);
-  assert.deepEqual(rows.map(e=>[e.tick,e.kind,e.value]),[[7,'H10',21],[9,'hit',6],[11,'hit',6]]);
+  assert.deepEqual(rows.map(e=>[e.tick,e.kind,e.value]),[[7,'H10',29],[9,'hit',6],[11,'hit',6]]);
   assert.equal(rows.reduce((n,e)=>n+e.value,0),q.maxHp-q.hp);
   assert.ok(nearby(m.snapshot(),p).feedback.every(e=>e.tick===11));
   m.step();
   assert.ok(nearby(m.snapshot(),p).feedback.every(e=>e.tick>=12));
 });
 
-test('a delayed fist confirms a second hit only if the target stayed in the strip',()=>{
-  for(const [distance,leaves] of [[36,false],[96,false],[96,true]]){
+test('S05 reports faster attacks after a hit, without a second strike or delayed push',()=>{
+  for(const [distance,value] of [[36,33],[96,27]]){
     const {m,p,q}=duel('S02 S05 S07 S11 S13 SU1',distance);
     advance(m,5);
-    assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['hit',27]]);
-    assert.equal(q.knockUntil,undefined);
-    if(leaves)q.y+=100;
+    assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='hit').map(e=>e.value),[value]);
+    assert.equal(q.knockUntil,17);
+    assert.equal(p.recentFeedback.filter(e=>e.kind==='S02').length,1);
+    assert.equal(nearby(m.snapshot(),p).gauge.flags&7,1);
     advance(m,8);
-    assert.deepEqual(p.recentFeedback.filter(e=>e.kind==='S05').map(e=>e.value),leaves?[]:[12]);
-    assert.equal(q.knockUntil,leaves?undefined:20);
-    if(!leaves)assert.equal(p.recentFeedback.filter(e=>e.kind==='S02').length,1);
+    assert.equal(p.recentFeedback.length,0);
+    assert.equal(q.hp,q.maxHp-value);
+    advance(m,65);
+    assert.equal((nearby(m.snapshot(),p).gauge?.flags||0)&7,0);
   }
+});
+
+test('H05 stacks and H02 speed share a phone gauge and both expire after two seconds',()=>{
+  const {m,p}=duel('H02 H05 H09 H10 H15 HU2');
+  advance(m,5);
+  const {encodeFrame,decodeFrame}=globalThis.battleFrame;
+  const view=nearby(m.snapshot(),p);
+  const {gauge}=decodeFrame(encodeFrame(view,p,RULES),RULES,{},{});
+  assert.equal(gauge.power>>2,3);
+  assert.equal(gauge.flags&7,3);
+  assert.equal(gauge.flags&8,8);
+  p.ready=999;
+  advance(m,45);
+  assert.equal(nearby(m.snapshot(),p).gauge,undefined);
 });
 
 test('poison gauge is private, clears on detonation, and only effective healing counts',()=>{
@@ -81,28 +97,27 @@ test('spray bonuses share a gauge with poison stacks without corrupting the coun
   assert.equal(nearby(wide.m.snapshot(),wide.p).gauge.power,8+1);
 });
 
-function dashIntoShield(ready){
-  const {m,p,q}=duel('H01 H04 H09 H10 H15 HU2');
+function attackIntoShield(opening){
+  const {m,p,q}=duel(opening+' H04 H09 H10 H15 HU2');
   Object.assign(q,{augment:'hwasan',cards:'H02 H05 H09 H12 H14 HU3'.split(' '),mode:'guard'});
-  p.ready=ready;
   m.step();
   return {p,q};
 }
 
 test('a shield reports only the absorbed amount and no phantom strike on a full block',()=>{
-  const {p,q}=dashIntoShield(2); // The sword is still on cooldown when the dash lands.
+  const {p,q}=attackIntoShield('H02');
   assert.equal(q.hp,q.maxHp);
   assert.equal(p.recentFeedback.length,0);
-  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',1],['guard',7]]);
-  assert.equal(q.shield,1);
+  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',2],['guard',3]]);
+  assert.equal(q.shield,5);
 });
 
-test('a sword hit after H01 reports only the damage left over after shielding',()=>{
-  const {p,q}=dashIntoShield(0);
-  assert.equal(q.hp,q.maxHp-2);
+test('H01 and the next sword hit report only the damage left over after shielding',()=>{
+  const {p,q}=attackIntoShield('H01');
+  assert.equal(q.hp,q.maxHp-6);
   assert.equal(q.shield,0);
-  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['hit',2]]);
-  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',2],['guard',8]]);
+  assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value]),[['H01',2],['hit',4]]);
+  assert.deepEqual(q.recentFeedback.map(e=>[e.kind,e.value]),[['charge',3],['guard',8]]);
 });
 
 test('smoke stays at the departure point and invulnerability never reports damage',()=>{
@@ -138,7 +153,7 @@ test('wall collision and retaliatory poison preserve separate origins in one tic
   assert.equal(q.hp,q.maxHp);
   m.step();
   assert.deepEqual(m.snapshot().feedback.filter(e=>e.target!==e.owner).map(e=>[e.owner,e.kind,e.value]),
-    [[1,'hit',10],[1,'S11',20],[2,'T08',0],[2,'poison',22]]); // T06 retaliation: floor(54 * .6 guard * .7 wall).
+    [[1,'hit',14],[1,'S11',25],[2,'T08',0],[2,'poison',19]]); // T06 retaliation: floor(54 * .6 guard * .6 wall).
 });
 
 test('a lethal rain burst keeps the last position and reports the actual HP loss',()=>{
@@ -151,7 +166,7 @@ test('a lethal rain burst keeps the last position and reports the actual HP loss
   assert.deepEqual(p.recentFeedback.map(e=>[e.kind,e.value,e.x,e.y]),[['TU3',24,554,450],['kill',24,554,450]]);
 });
 
-test('a 149-target sweep retains the count and contacts without a range ring in a bounded phone frame',()=>{
+test('H14 reports four contacts in a crowd of 149 without adding a range ring',()=>{
   const m=new Match({fullRoster:true,random:()=>.5});
   const p=Object.assign(m.join(),{x:500,y:450,mode:'evade',augment:'hwasan',cards:'H02 H04 H07 H11 H14 HU1'.split(' ')});
   while(m.canJoin)Object.assign(m.join(),{x:554,y:450,augment:'shaolin',ready:999});
@@ -159,11 +174,11 @@ test('a 149-target sweep retains the count and contacts without a range ring in 
   const view=nearby(m.snapshot(),p);
   const {encodeFrame,decodeFrame}=globalThis.battleFrame;
   const copy=decodeFrame(encodeFrame(view,p,RULES),RULES,{},{}).feedback;
-  assert.equal(copy.length,8);
-  assert.equal(copy.find(e=>e.kind==='hit'&&!e.target).value,149);
+  assert.equal(copy.length,5);
+  assert.equal(copy.find(e=>e.kind==='hit'&&!e.target).value,4);
   assert.ok(!copy.some(e=>e.kind==='H14'&&!e.target));
   assert.deepEqual(view.cues.filter(c=>c.kind==='H14'),[{kind:'H14',owner:p.id,start:1}]);
-  assert.ok(copy.some(e=>e.kind==='H14'&&e.target&&e.value===6));
+  assert.deepEqual(copy.filter(e=>e.kind==='H14'&&e.target).map(e=>e.value),[20,5,5,5]);
   assert.deepEqual(copy,view.feedback);
 });
 

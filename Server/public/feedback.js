@@ -72,13 +72,13 @@ globalThis.createHealthBars = function createHealthBars() {
 globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
   const fire='#ffac82',gold='#ffda80',mint='#67f3c0',ice='#99dfff',ink='#09182d';
   const colors={hwasan:fire,shaolin:gold,tang:mint};
-  const damage=new Set(['hit','H01','H03','H04','H09','H10','H13','H14','HU1','HU2','HU3',
-    'S04','S05','S11','SU1','poison','T04','T05','TU3']);
+  const damage=new Set(['hit','H01','H03','H04','H06','H09','H10','H13','H14','HU1','HU2','HU3',
+    'S04','S11','SU1','poison','T04','T05','TU3']);
   const poison=new Set(['poison','T04','T05']);
   const heal=new Set(['heal','S10','SU2','T12']);
   const labels={
-    H01:'돌파',H03:'분광',H04:'강검',H08:'반전',H09:'차력',H10:'잔향',H13:'복귀',H14:'회풍',H15:'잔영',
-    HU1:'일섬',HU2:'매화검',HU3:'무영검',S01:'추격',S02:'밀침',S03:'끌어오기',S04:'파산',S05:'추가타',
+    H01:'돌파',H03:'분광',H04:'강검',H06:'장검',H08:'반전',H09:'차력',H10:'잔향',H13:'복귀',H14:'회풍',H15:'잔영',
+    HU1:'일섬',HU2:'매화검',HU3:'무영검',S01:'추격',S02:'밀침',S03:'끌어오기',S04:'파산',
     S07:'금강불괴',S09:'고정',S11:'벽 충돌',S13:'사자후',S14:'돌파',S15:'금강보',SU1:'연권',SU3:'장벽 형성',
     T04:'오독 폭발',T05:'잔독 폭발',T06:'전이',T07:'독무호신',T08:'반혼향',T09:'독막',T13:'연막',
     T14:'무효',T15:'봉독',TU3:'만천화우',hit:'명중',kill:'처치',guard:'흡수',mark:'표식',charge:'축적',
@@ -165,8 +165,10 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       if(owner===focus&&kind!=='kill'){
         if(value&&heal.has(kind))popup(e,start,'+'+value,mint);
         if(value&&kind==='guard')popup(e,start,'흡수 '+value,ice);
+        if(value&&kind==='S07')popup(e,start,'차단 '+value,gold);
         if(heal.has(kind))announce('회복 +'+value,mint,now,1);
         else if(kind==='guard')announce('흡수 '+value,ice,now,3);
+        else if(kind==='S07')announce('금강불괴 · '+value+' 차단',gold,now,3);
         else if(kind==='charge')announce('차력 '+value+'/3',fire,now,2);
         else if(kind==='T09')announce('독막 −'+value+'%',mint,now,2);
         else if(kind==='counter')announce('반격 · '+value+'명',gold,now,3);
@@ -272,11 +274,11 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
           const end=extent+(1-t)*(6+power*3);
           line({x:x+dx*extent,y:y+dy*extent},{x:x+dx*end,y:y+dy*end},j%2?color:'#fff9da',1.6+power*.5);
         }
-        if(kind==='H03'||kind==='HU3'||kind==='H01'||kind==='H13'||kind==='S05'){
+        if(kind==='HU3'||kind==='H01'||kind==='H13'){
           // Keep the connection between the bodies so it cannot cover either face.
           if(from&&Math.hypot(x-from.x,y-from.y)>r*1.6){
             const dx=Math.cos(a)*r*.8,dy=Math.sin(a)*r*.8;
-            line({x:from.x+dx,y:from.y+dy},{x:x-dx,y:y-dy},color,kind==='S05'?4:2);
+            line({x:from.x+dx,y:from.y+dy},{x:x-dx,y:y-dy},color,2);
           }
         }
         if(e.echo||kind==='H10'||kind==='H04'||e.charge){
@@ -293,7 +295,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
       }else if(['H08','S14','H15','T13'].includes(kind)){
         if(from)line(fixed,from,color,2);
       }else if(!heal.has(kind)){
-        ring(x,y,r*(.9+.35*t),['guard','S07','evade','T14'].includes(kind)?ice:color,2.5);
+        ring(x,y,r*(.9+.35*t),kind==='S07'?'#ffdc53':['guard','evade','T14'].includes(kind)?ice:color,2.5);
       }
     }
     const width=ctx.canvas.clientWidth,height=ctx.canvas.clientHeight;
@@ -340,14 +342,14 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(power&3)parts.push('차력 '+(power&3));
         if(flags&16)parts.push('잔향');
         if(cards.includes('H04'))parts.push(power>=16?'강검 준비':'매화 '+(power>>2)+'/5');
-        if(flags&8)parts.push('유운보');
+        if(flags&8)parts.push('유운보 '+(power>>2)+'/5');
         if(flags&7)parts.push('속검 '+(flags&7));
         if(timer)parts.unshift('복귀 '+(timer*.05).toFixed(1)+'초');
       }else if(me.augment==='shaolin'){
         if(power)parts.push('반격 '+power+'/18');
         if(flags&8)parts.push('고정');
         if(flags&16)parts.push('금강보');
-        if(flags&7)parts.push('연속 '+(flags&7));
+        if(flags&7)parts.push(cards.includes('S05')?'나한연권 +20%':'연속 '+(flags&7));
         if(timer)parts.unshift('파산 표식');
       }else{
         if(power&8)parts.push(cards.includes('T01')?'속사':'확산');
@@ -357,7 +359,7 @@ globalThis.createBattleFeedback = function createBattleFeedback(ctx,wall) {
         if(flags&7)parts.push('경신 '+(flags&7));
       }
       if(enemy&&timer&&me.augment!=='tang'){
-        const time=me.augment==='shaolin'?60:32;
+        const time=me.augment==='shaolin'?60:44;
         ring(enemy.x,enemy.y,r+4,ink,3);
         ring(enemy.x,enemy.y,r+4,tint,2,Math.min(1,timer/time));
       }

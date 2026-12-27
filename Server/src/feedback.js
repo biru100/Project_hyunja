@@ -4,10 +4,10 @@ export function note(p,kind,target=p,value=0,point=target) {
   if(!p.feedback)return;
   // Multiple attacks can hit the same guard within 50 ms. Show the total
   // absorbed and the resulting charge once, keeping slots for other effects.
-  if(kind==='guard'||kind==='charge'||kind==='evade'||kind==='T14'){
+  if(kind==='guard'||kind==='S07'||kind==='charge'||kind==='evade'||kind==='T14'){
     const prior=p.feedback.find(e=>e.kind===kind);
     if(prior){
-      prior.value=kind==='guard'?prior.value+value:value;
+      prior.value=kind==='guard'||kind==='S07'?prior.value+value:value;
       return;
     }
   }
@@ -72,14 +72,14 @@ export function gauge(p,tick,visible) {
   const has=id=>p.cards.includes(id);
   if(p.augment==='hwasan') {
     // Three charges, five sword stages and up to six speed stacks.
-    power=(has('H04')?p.count*4:0)+(p.charged>tick?p.stored:0);
+    power=(has('H04')?p.count*4:(p.swiftStacks||0)*4)+(p.charged>tick?p.stored:0);
     flags=p.speedStacks | (p.swift>tick?8:0) | (p.echo>tick?16:0);
     if(p.back?.hp&&p.backUntil>tick&&visible.has(p.back.id)){
       timer=p.backUntil-tick;target=p.back.id;
     }
   } else if(p.augment==='shaolin') {
     power=Math.min(18,Math.floor(p.counter));
-    flags=(p.combo||0) | (p.anchor>tick?8:0) | (p.gold>tick?16:0);
+    flags=(p.chainEnd>tick&&!(p.fury>tick)?1:p.combo||0) | (p.anchor>tick?8:0) | (p.gold>tick&&p.goldLeft?16:0);
     if(has('S04'))for(const [q,until] of p.marks) {
       if(!q.hp||until<=tick||!visible.has(q.id))continue;
       timer=until-tick;target=q.id;

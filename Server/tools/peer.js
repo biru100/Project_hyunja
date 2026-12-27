@@ -32,7 +32,7 @@ export function peer(url, cookie, protocol = []) {
     });
   }
   ws.on('message', (data, binary) => {
-    const msg = binary ? globalThis.battleFrame.decodeFrame(data, hello.rules, info, names, globalThis.battleFrame.hasMotion(ws.protocol), history) : JSON.parse(data);
+    const msg = binary ? globalThis.battleFrame.decodeFrame(data, hello.rules, info, names, globalThis.battleFrame.hasMotion(ws.protocol), history, ws.protocol!==globalThis.battleFrame.protocol) : JSON.parse(data);
     if (msg.type === 'info') { info = msg; return; }
     if (msg.type === 'names') { names = msg.names; return; }
     if (msg.type === 'state') state = msg;

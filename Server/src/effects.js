@@ -23,6 +23,14 @@ const end=(p,a,r)=>({x:p.x+unit*r*Math.cos(a),y:p.y+unit*r*Math.sin(a)});
 const direction=(p,q)=>dist(p,q)>0?angle(p,q):p.id<q.id?0:Math.PI;
 const after=(p,n,run)=>p.jobs.push({due:p.now+n,run});
 const addShield=(p,value,time)=>{p.shield=value;p.shieldEnd=p.now+time;};
+// S12 and S15 overlap without adding their strengths or extending one another.
+// Both absorb the same hit. Display only the stronger remaining shield.
+function updateMonkShield(p){
+  if(p.gold<=p.now)p.goldLeft=0;
+  if(p.guardingQi?.start+60<=p.now){p.guardingQi=null;p.qiLeft=0;}
+  p.shield=Math.max(p.qiLeft||0,p.goldLeft||0);
+  p.shieldEnd=Math.max(p.qiLeft?p.guardingQi.start+60:0,p.goldLeft?p.gold:0);
+}
 function heal(p,n,kind){
   const before=p.hp;
   if(p.hp)p.hp=Math.min(p.maxHp,p.hp+n);
@@ -55,9 +63,10 @@ function shift(p,a,r,force=false){
 }
 export const immune=p=>p.hidden>p.now && has(p,'T14');
 export const hidden=p=>p.cards?.length?p.hidden>p.now:p.mode==='evade';
+export const canTarget=(p,q)=>!!q?.hp&&q!==p&&!hidden(q)&&!(p.ignored?.get(q)>p.now);
 export const reach=p=>has(p,'H06')?2.4:2;
 export const range=p=>p.mist>p.now||p.casting==='TU2'?4.8:has(p,'T02')&&(p.first||p.wide)?3.2:2.4;
-export const length=p=>p.first&&has(p,'S03')?4.2:3;
+export const length=p=>!(p.fury>p.now)&&p.first&&has(p,'S03')?4.2:3;
 export const width=p=>Math.min(3,(1+(p.combo||0)*0.2)*(p.first&&has(p,'S02')?2:1));
 export function privateState(p){
   if(!p?.cards?.length)return {};
@@ -70,9 +79,8 @@ export function transition(p,mode,t){
   const id=p.cards[mode==='attack'?0:mode==='guard'?2:4];
   if(mode!=='attack'){p.first=false;p.markPending=false;}
   if(mode!=='guard'){p.charge=0;p.iron=0;p.parry=0;p.anchor=0;p.retort=0;p.veil=0;p.fast=0;}
-  if(mode!=='evade')p.gold=0;
   if(mode==='attack'&&p.hidden>t)p.hidden=t+1;
-  if(mode!=='guard' && !(mode==='evade'&&has(p,'S15'))){p.counter=0;p.holdCounterUntil=0;}
+  if(mode!=='guard')p.counter=0;
   if(mode!=='evade' && p[mode+'Ready']>t)return;
   if(id==='S08'&&p.counterReady>t)return;
   if(mode!=='evade')p[mode+'Ready']=t+(mode==='guard'&&has(p,'H11')?120:160);
@@ -83,7 +91,7 @@ export function ultimate(p,t,alive){
   const id=p.cards[5];
   if(!id||!t||!p.hp||p.used||p.returning||t<p.stunUntil)return 'invalid';
   if(id==='SU1'&&p.mode!=='attack')return 'invalid';
-  const q=nearest(alive.filter(v=>v.hp&&v!==p&&!hidden(v)),p);
+  const q=nearest(alive.filter(v=>canTarget(p,v)),p);
   if(!q&&!['SU1','SU2','TU1','TU2','TU3'].includes(id))return 'invalid';
   const a=q?direction(p,q):0;
   if(id==='HU1'){
@@ -99,19 +107,30 @@ const reboundDelay=5;
 export const reboundLifetime=13;
 function counter(p){
   if(p.now<p.counterReady)return;
-  p.counter=0;p.holdCounterUntil=0;p.counterReady=p.now+40;
+  p.counter=0;p.counterReady=p.now+40;
   p.rebound={start:p.now};
 }
 
-// Resolve after movement, before this tick's attacks. Only living casters reach this phase.
-// Cast before movement. At 300 ms recheck live targets around the original seal.
-export function releaseRoar(p,list){
+// A displaced fighter must choose again from its landing position. Independent
+// deadlines prevent overlapping roars, afterimages and flanks undoing each other.
+function loseLock(p,enemy,until){
+  (p.ignored??=new Map()).set(enemy,Math.max(p.ignored.get(enemy)??0,until));
+  if(p.target===enemy)p.target=null;
+}
+export function releaseRoar(p,list,retarget){
   const origin=p.roar;
   if(!origin || p.now-origin.start!==6)return;
   p.roar=null;
-  for(const q of near(list,p,1.8,origin)){
+  const moved=[];
+  for(const q of near(list,p,2.4,origin)){
+    const {x,y}=q;
     shift(q,direction(origin,q),.8,true);
+    if(q.x===x&&q.y===y)continue;
+    loseLock(q,p,p.now+10);
+    q.target=null;
+    moved.push(q);
   }
+  for(const q of moved)retarget(q,list,true);
 }
 
 export function releaseCounter(p,list,hits,cues){
@@ -120,22 +139,23 @@ export function releaseCounter(p,list,hits,cues){
   p.rebound.y=Math.round(p.y);
   p.actionMask |= 1;
   const victims=near(list,p,2.4);
-  if(has(p,'S12')&&victims.length){
+  if(has(p,'S12')){
     const guards=Math.min(4,victims.length);
-    addShield(p,5*guards,60);
-    p.guardingQi={kind:'S12',owner:p.id,start:p.now,guards};
+    p.qiLeft=8+4*guards;
+    p.guardingQi={kind:'S12',owner:p.id,start:p.now,guards:Math.max(1,guards)};
+    updateMonkShield(p);
   }
+  const palm=has(p,'S11');
   let moved=0;
   for(const q of victims){
-    contact(hits,p,q,12,'hit');
+    contact(hits,p,q,palm?17:12,'hit');
     const x=q.x,y=q.y;
     const collision=shift(q,direction(p,q),1.2,true);
     if(collision){
-      const palm=has(p,'S11');
       const slope=x===q.x && y===q.y ? 0 : railSlope(q.x,q.y);
       cues.push({kind:palm?'S11':'wallImpact',owner:p.id,target:q.id,start:p.now,until:p.now+(palm?18:9),
         x:Math.round(q.x),y:Math.round(q.y),angle:slope});
-      if(palm) contact(hits,p,q,24,'S11','collision');
+      if(palm) contact(hits,p,q,30,'S11','collision');
     }
     if(collision||x!==q.x||y!==q.y)moved++;
   }
@@ -160,7 +180,7 @@ function poison(p,q,n,hits){
   }
   return true;
 }
-export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
+export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p),layers=1){
   if(p.sprayed===p.now)return;
   const targets=near(list,p,radius);
   if(!targets.length&&!instant)return;
@@ -170,7 +190,7 @@ export function spray(p,list,hits,instant=false,radius=instant?2.4:range(p)){
   const start=hits.length;
   let transfer;
   for(const q of targets){
-    if(!poison(p,q,q===extra?2:1,hits)||transfer||!has(p,'T06'))continue;
+    if(!poison(p,q,q===extra?2:layers,hits)||transfer||!has(p,'T06'))continue;
     const recipients=near(list,p,1.5,q).filter(v=>v!==q&&!immune(v))
       .sort((a,b)=>dist(q,a)-dist(q,b)||a.id-b.id).slice(0,2);
     if(recipients.length)transfer={origin:q,recipients};
@@ -219,7 +239,7 @@ function cast(p,c,list,hits,game){
   const {id,a,q}=c;
   p.skillCasts?.push(3);
   const t=p.now;
-  const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:healingTicks,SU3:60,TU1:24,TU2:60,TU3:12}[id];
+  const duration={HU1:8,HU2:24,HU3:12,SU1:60,SU2:healingTicks,SU3:80,TU1:24,TU2:60,TU3:12}[id];
   const cue={kind:id,x:c.x,y:c.y,owner:p.id,start:t,until:t+duration};
   if(id==='HU3')cue.cuts=[];
   else Object.assign(cue,{angle:a*180/Math.PI,target:q?.id??0});
@@ -237,7 +257,7 @@ function cast(p,c,list,hits,game){
     case 'HU2': {
       let stopped=false;
       for(let i=0;i<6;i++)after(p,i*4,(_,rows)=>{
-        if(!q.hp||hidden(q)||dist(p,q)>reach(p)){
+        if(!canTarget(p,q)||dist(p,q)>reach(p)){
           stopped=true;
           game.cues=game.cues.filter(v=>v.owner!==p.id||v.kind!=='HU2');
         }
@@ -266,12 +286,19 @@ function cast(p,c,list,hits,game){
       });
       break;
     }
-    case 'SU1':p.fury=t+60;p.furyHits=new Set();p.ready=Math.min(p.ready,t+8);break;
+    case 'SU1':
+      p.fury=t+duration;
+      p.ready=p.punch?Math.min(p.ready,p.punch.due+4):t;
+      if(canTarget(p,q)&&dist(p,q)<=4){
+        p.target=q;
+        shift(p,direction(p,q),Math.max(0,dist(p,q)-1.5));
+      }
+      break;
     case 'SU2':
-      heal(p,8,'SU2');
+      heal(p,40,'SU2');
       p.regen=t+duration;p.regenTicks=0;
       break;
-    case 'SU3':move(p,q.x,q.y);note(p,'SU3');game.walls.push({x:p.x,y:p.y,until:t+60,owner:p.id});break;
+    case 'SU3':move(p,q.x,q.y);note(p,'SU3');game.walls.push({x:p.x,y:p.y,until:t+duration,owner:p.id});break;
     case 'TU1':p.pull=p.root=t+24;break;
     case 'TU2':p.mist=t+60;break;
     case 'TU3':
@@ -284,8 +311,34 @@ function cast(p,c,list,hits,game){
   }
 }
 
+function swordLine(p,q,kind,radius,guards=0){
+  p.lines.push({kind,owner:p.id,target:q.id,start:p.now,until:p.now+4,
+    x:Math.round(p.x),y:Math.round(p.y),angle:Math.round(direction(p,q)*180/Math.PI),
+    radius:Math.round(radius*unit),guards});
+}
+// Count an opening skill once, even when its blades are split between targets.
+function longBlade(p,q,list,hits){
+  if(!has(p,'H06'))return;
+  p.longCount=((p.longCount||0)+1)%4;
+  if(p.longCount)return;
+  swordLine(p,q,'H06',4);
+  for(const v of strip(list,p,p,direction(p,q),4,1))contact(hits,p,v,5,'H06');
+}
+function splitBlades(p,list,hits){
+  const targets=near(list,p,4).filter(v=>canTarget(p,v)).sort((a,b)=>dist(p,a)-dist(p,b)||a.id-b.id).slice(0,7);
+  if(!targets.length)return;
+  const total=targets.length===1?5:7;
+  for(const [i,v] of targets.entries()){
+    const n=Math.ceil((total-i)/targets.length);
+    swordLine(p,v,'H03',dist(p,v),n);
+    for(let j=0;j<n;j++)contact(hits,p,v,4,'H03');
+  }
+  longBlade(p,targets[0],list,hits);
+}
 function skill(p,id,list,hits,game){
-  const t=p.now,q=p.target?.hp?p.target:nearest(near(list,p,Infinity),p);
+  const t=p.now;
+  if(id==='H14'&&p.whirlReady>t)return;
+  const q=canTarget(p,p.target)?p.target:nearest(list.filter(v=>canTarget(p,v)),p);
   const a=q?direction(p,q):0;
   // One event per activation, including H01's next dash, never per hit or block.
   // T14/T15 require a new stealth window. T13 still moves on cooldown.
@@ -297,8 +350,10 @@ function skill(p,id,list,hits,game){
     p.first=true;
     if(id==='H01'&&q){
       swordPose(p,a);
-      shift(p,a,dist(p,q)+.8);contact(hits,p,q,12,'H01');p.dashTarget=q;p.dashAt=t+10;
-    }
+      contact(hits,p,q,18,'H01');
+      longBlade(p,q,list,hits);
+      shift(p,a,dist(p,q)+.8);p.dashTarget=q;p.dashAt=t+10;
+    }else if(id==='H03')splitBlades(p,list,hits);
   }
   if(id===p.cards[2]){
     if(has(p,'H12')){
@@ -323,25 +378,26 @@ function skill(p,id,list,hits,game){
       game.cues.push({kind:'H07',owner:p.id,start:t,until:t+43});
       break;
     case 'H08':p.turn*=-1;if(q)p.flank={q,until:t+8,goal:end(q,(q.facing??(a+Math.PI))+Math.PI,1.8)};break;
-    case 'H09':p.charge=t+40;p.charged=t+80;p.stored=0;break;
-    case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+32;break;
-    case 'H14':
-      // Replace the previous cast without scheduling any follow-up damage.
-      p.whirlStart=t;
+    case 'H09':p.charge=t+40;p.charged=t+80;p.stored=1;break;
+    case 'H13':shift(p,a+p.turn*Math.PI/2,1.4);p.back=q;p.backUntil=t+44;break;
+    case 'H14': {
+      p.whirlStart=t;p.whirlReady=t+80;
       swordPose(p,a);
-      for(const v of near(list,p,reach(p)))contact(hits,p,v,6,'H14');
+      const targets=near(list,p,reach(p)).sort((x,y)=>dist(p,x)-dist(p,y)||x.id-y.id).slice(0,4);
+      targets.forEach((v,i)=>contact(hits,p,v,i?5:20,'H14',i?'noBonus':undefined));
       break;
+    }
     case 'H15':
       game.images.push({x:Math.round(p.x),y:Math.round(p.y),until:t+16,owner:p.id,
         hair:p.hair??0,walkFrame:game.walkFrame(p),right:!!p.bladeRight});
-      for(const v of list)if(v.target===p){v.target=null;v.ignore=p;v.ignoreUntil=t+16;}
+      for(const v of list)if(v.target===p)loseLock(v,p,t+16);
       break;
-    case 'S07':p.iron=t+20;p.ironHit=null;break;
+    case 'S07':p.iron=t+20;p.ironLeft=90;p.ironHit=null;break;
     case 'S08':counter(p);break;
     case 'S09':
       p.anchor=t+40;p.tauntBonus=true;
       for(const v of near(list,p,2.5).sort((x,y)=>dist(x,p)-dist(y,p)).slice(0,3)){
-        v.taunt=p;v.tauntEnd=t+24;
+        v.taunt=p;v.tauntEnd=t+40;
       }
       break;
     case 'S13':
@@ -351,7 +407,10 @@ function skill(p,id,list,hits,game){
     case 'S14':
       for(const v of strip(list,p,p,a+Math.PI,2,1))shift(v,a+Math.PI/2*Math.sign(Math.sin(angle(p,v)-a)||1),.6,true);
       shift(p,a,-2);break;
-    case 'S15':p.gold=t+40;p.stepTrail=null;p.gatherStart=null;break;
+    case 'S15':
+      p.gold=t+40;p.goldLeft=12;p.stepTrail=null;
+      updateMonkShield(p);
+      break;
     case 'T07':p.fast=t+12;if(spray(p,list,hits,true))note(p,'T07');break;
     case 'T08':p.retort=t+40;break;
     case 'T09':p.veil=t+40;break;
@@ -374,9 +433,13 @@ export function prepare(game,list,hits){
     p.now=t;p.walls=game.walls;
     if(!p.cards.length)continue;
     if(t===1)transition(p,p.mode,t);
-    if(p.shieldEnd<=t){p.shield=0;p.qiGuard=null;p.guardingQi=null;}
+    if(p.guardingQi||p.goldLeft)updateMonkShield(p);
+    else if(p.shieldEnd<=t){p.shield=0;p.qiGuard=null;}
     if(p.comboEnd<=t)p.combo=0;
     if(p.speedEnd<=t)p.speedStacks=0;
+    if(p.swift<=t){p.swiftStacks=0;p.swiftRemainder=0;}
+    if(p.ignored)for(const [q,end] of p.ignored)if(!q.hp||end<=t)p.ignored.delete(q);
+    if(p.lines.length)p.lines=p.lines.filter(c=>c.until>t);
     if(has(p,'T15')&&p.hidden>t)for(const stack of p.poison.values())stack.until++;
   }
   for(const p of list){
@@ -385,7 +448,7 @@ export function prepare(game,list,hits){
     if(p.cast){cast(p,p.cast,list,hits,game);p.cast=null;}
     // Resolve the larger stealth exit first when multiple instant sprays coincide.
     if(has(p,'T15')&&p.hidden===t){
-      if(spray(p,list,hits,true,3.2))note(p,'T15');
+      if(spray(p,list,hits,true,3.2,2))note(p,'T15');
     }else if(p.pull===t)spray(p,list,hits,true);
     for(const id of p.pendingSkills)skill(p,id,list,hits,game);
     p.pendingSkills.length=0;
@@ -393,19 +456,34 @@ export function prepare(game,list,hits){
       const {goal,until,q}=p.flank;
       const remaining=dist(p,goal);
       shift(p,angle(p,goal),remaining/(until-t));p.root=until;
-      if(t===until-1&&remaining>0&&dist(p,goal)<1e-8&&q.target===p){
-        q.target=null;q.ignore=p;q.ignoreUntil=t+8;
+      if(t===until-1&&dist(p,goal)<1e-8){
+        loseLock(q,p,t+16);
+        game.cues.push({kind:'H08',owner:p.id,start:t,until:t+16});
+        // A stack belongs to its attacker. Cleanse one layer total, soonest expiry first.
+        let owner;
+        for(const v of list){
+          const stack=v.poison.get(p);
+          if(stack?.until>t&&(!owner||stack.until<owner.poison.get(p).until))owner=v;
+        }
+        if(owner){
+          const stack=owner.poison.get(p);
+          if(--stack.count===0)owner.poison.delete(p);
+        }
       }
     }
     if(p.dashTarget?.hp&&t>p.dashAt-10)p.dashTarget=null;
     if(p.dashTarget&&!p.dashTarget.hp&&t>=p.dashAt){
-      const next=nearest(near(list,p,4),p);
+      const next=nearest(near(list,p,4).filter(v=>canTarget(p,v)),p);
       p.dashTarget=null;
       if(next){p.target=next;skill(p,'H01',list,hits,game);}
     }
-    if(p.mode==='attack'&&p.backUntil>t&&p.back?.hp&&dist(p,p.back)<=4){
-      swordPose(p,direction(p,p.back));
-      shift(p,angle(p,p.back),dist(p,p.back)-.25);contact(hits,p,p.back,6,'H13');p.back=null;
+    if(p.mode==='attack'&&p.backUntil>t&&canTarget(p,p.back)&&dist(p,p.back)<=4){
+      const a=direction(p,p.back);
+      swordPose(p,a);
+      shift(p,a,dist(p,p.back)-.25);
+      p.blades.push({from:p.id,tick:t,x:Math.round(p.x),y:Math.round(p.y),
+        angle:Math.round(a*18000/Math.PI)/100,reach:reach(p)*unit,width:unit});
+      contact(hits,p,p.back,12,'H13');p.back=null;
     }
     if(p.pull>t)for(const v of near(list,p,4)){
       const goal=end(v,angle(v,p),Math.max(0,dist(p,v)-1.2)/(p.pull-t));
@@ -417,23 +495,26 @@ export function prepare(game,list,hits){
 }
 export function slash(p,list,hits,q,period=6){
   const t=p.now;
-  if(!q?.hp||hidden(q)||dist(p,q)>reach(p))return [];
+  if(!canTarget(p,q)||dist(p,q)>reach(p))return [];
   const force=p.charged>t ? p.stored : 0;
   const triple=p.first&&has(p,'H02');
   const echo=p.echo>t;
   if(p.targetId!==q.id)p.speedStacks=0;
   p.targetId=q.id;
-  if(p.first&&has(p,'H03'))for(const v of near(list,p,1.2,q).filter(v=>v!==q).slice(0,2))contact(hits,p,v,5,'H03');
   const prime=p.first&&has(p,'H04');
   p.echo=0;p.first=false;
   for(let i=0;i<(triple?3:1);i++){
-    const strike=(_,rows)=>{
+    const strike=(live,rows)=>{
       if(!q.hp)return;
       p.count=(p.count+1)%5;
       const strong=has(p,'H04')&&!p.count;
       // Charge and echo belong to the first blade, including for guard and kill bonuses.
       const charged=i===0?force:0, echoed=i===0&&echo;
-      const bonus=4*charged+(echoed?3:0);
+      if(has(p,'H05')){
+        p.swiftStacks=Math.min(5,(p.swiftStacks||0)+1);
+        p.swift=p.now+40;
+      }
+      const bonus=5*charged+(echoed?8:0)+(has(p,'H02')&&p.swiftStacks===5?1:0);
       // Check on release, including delayed cuts. Earlier kills must not start the 20-tick timer.
       const limited=p.kills>unrestrictedBladeKills;
       const follow=limited&&(i>0||(p.bonusTarget===q&&p.bonusReady>p.now));
@@ -449,7 +530,7 @@ export function slash(p,list,hits,q,period=6){
         angle:degrees,reach:reach(p)*unit,width:unit,
         ...(strong&&{strong:true}),...(i&&{followUp:true}),...(!i&&force&&{force})});
       if(prime&&i===(triple?2:0))p.count=4;
-      if(has(p,'H05'))p.swift=p.now+40;
+      if(!i)longBlade(p,q,live,rows);
       if(has(p,'H02')){p.speedStacks=Math.min(6,p.speedStacks+1);p.speedEnd=p.now+40;}
     };
     if(i)after(p,2*i,strike);else strike(list,hits);
@@ -466,8 +547,8 @@ export function punch(p,list,hits){
   const t=p.now,a=Math.atan2(p.punch.y,p.punch.x);
   const origin={x:p.x,y:p.y},r=length(p),w=width(p);
   const targets=strip(list,p,origin,a,r,w);
-  const follow=p.first&&has(p,'S05');
-  const delayed=follow?new Map():null;
+  const fury=p.fury>t;
+  const started=p.punch.started??t;
   p.punchSize={w:w*36,r:r*36};p.swing={...origin,angle:a*180/Math.PI,from:p.id,tick:t,thrust:true};
   if(p.first&&has(p,'S01'))p.swing.quick=true;
   p.punch=null;
@@ -475,31 +556,33 @@ export function punch(p,list,hits){
   // A missed opening loses its range/width bonus, but not the chance to mark.
   const mark=has(p,'S04')&&(p.first||p.markPending);
   p.markPending=mark&&!targets.length;
-  for(const q of targets){
-    const marked=p.marks.get(q)>t;
-    contact(hits,p,q,punchDamage+(marked?8:0),marked?'S04':p.fury>t?'SU1':'hit');
-    p.marks.delete(q);
-    if(mark)p.marks.set(q,t+60);
-    if(p.fury>t&&p.furyHits.has(q))continue;
-    if(p.fury>t)p.furyHits.add(q);
-    const d=dist(p,q);
-    const amount=has(p,'S03')&&d>=2.4?-1:has(p,'S02')?1+Math.max(0,Math.min(.5,(3-d)/4)):1;
-    // Reserve no knockback immunity until the push actually lands. Pulls stay immediate.
-    if(follow&&amount>0)delayed.set(q,amount);
-    else queuePunchShove(p,q,a,amount);
+  if(targets.length&&has(p,'S06')){
+    p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;
   }
-  if(targets.length){
-    if(has(p,'S06')){p.combo=Math.min(5,p.combo+1);p.comboEnd=t+60;}
-    if(follow){
-      p.swing.doublePunch=true;
-      after(p,3,(live,rows)=>{
-        for(const q of strip(live,p,origin,a,r,w)){
-          contact(rows,p,q,12,'S05');
-          if(delayed.has(q))queuePunchShove(p,q,a,delayed.get(q));
-        }
-      });
+  for(const q of targets){
+    const d=dist(p,q);
+    const marked=p.marks.get(q)>t&&!(p.markReady.get(q)>t);
+    const bonus=(marked?8:0)+(has(p,'S02')&&d<=1.5+1e-8?6:0)+(p.combo===5?3:0);
+    contact(hits,p,q,(fury?23:punchDamage)+bonus,marked?'S04':fury?'SU1':'hit');
+    if(marked)p.markReady.set(q,t+18);
+    if(mark)p.marks.set(q,t+60);
+    if(fury||has(p,'S01'))continue;
+    const amount=has(p,'S03')&&d>=2.4-1e-8?-Math.min(2,d-2.2):
+      has(p,'S02')?1+Math.max(0,Math.min(.5,(3-d)/4)):1;
+    queuePunchShove(p,q,a,amount);
+  }
+  if(targets.length&&p.first){
+    if(has(p,'S05')&&!fury){
+      p.chainEnd=t+60;
+      // Recalculate from the start of the windup, not its release.
+      p.ready=started+17;
+      p.chainRemainder=-1/3;
     }
-    if(p.swing.quick){note(p,'S01');shift(p,a,.8);}
+    if(p.swing.quick){
+      note(p,'S01');
+      p.chaseEnd=t+40;
+      if(!fury)shift(p,a,.8);
+    }
   }
   p.first=false;
   return targets;
@@ -518,19 +601,21 @@ export function damage(hit,list,cues){
   let value=n;
   if(p.mode==='guard'){
     if(source&&p.charge>t&&p.stored<3){p.stored++;note(p,'charge',p,p.stored);}
-    if(source&&p.iron>t){
-      note(p,'S07',p,n);
-      p.iron=0;
+    if(source&&p.iron>t&&p.ironLeft>0){
+      const blocked=Math.min(n,p.ironLeft);
+      p.ironLeft-=blocked;
+      value-=blocked;
+      note(p,'S07',p,blocked);
       p.ironHit=t;
       if(t>=p.counterReady)p.counter+=n;
-      value*=.1;
       hit[6]=true;
+      if(!value&&!(p.impact&2))p.impact|=1;
     }
-    else value*=p.augment==='tang'?.85:.6;
+    value*=p.augment==='tang'?.85:.6;
   }
-  if(source && p.walls?.some(w=>w.owner===p.id && w.until>t && dist(p,w)<2))value*=.7;
+  if(source&&p.walls?.some(w=>w.owner===p.id&&w.until>t&&dist(p,w)<2&&dist(source,w)<2))value*=.6;
   if(source&&p.veil>t){
-    const ratio=Math.min(.32,.08*(p.poison.get(source)?.count||0));
+    const ratio=Math.min(.48,.12*(p.poison.get(source)?.count||0));
     if(ratio)note(p,'T09',p,ratio*100);
     value*=1-ratio;
   }
@@ -542,7 +627,11 @@ export function damage(hit,list,cues){
   value=Math.floor(scaled/100);
   const absorbed=Math.min(p.shield,value);
   p.shield-=absorbed;value-=absorbed;
-  if(absorbed)note(p,'guard',p,absorbed);
+  if(absorbed){
+    if(p.qiLeft)p.qiLeft=Math.max(0,p.qiLeft-absorbed);
+    if(p.goldLeft)p.goldLeft=Math.max(0,p.goldLeft-absorbed);
+    note(p,'guard',p,absorbed);
+  }
   if(absorbed && p.qiGuard && t<p.shieldEnd){
     p.qiGuard.guards=p.shield;
     if(!p.shield)p.qiGuard.until=t;
@@ -556,20 +645,20 @@ export function damage(hit,list,cues){
 export function finish(list){
   for(const p of list){
     if(!p.hp||!p.cards.length)continue;
-    if(p.counter>=18&&p.now>=p.counterReady){
-      if(p.gold>p.now&&!p.holdCounterUntil)p.holdCounterUntil=p.now+20;
-      if(!p.holdCounterUntil||p.now>=p.holdCounterUntil||near(list,p,2.4).length)counter(p);
-    }
+    if(p.counter>=18&&p.now>=p.counterReady)counter(p);
     if(p.regen>=p.now){
       const left=p.regen-p.now;
-      if(left<healingTicks&&left%20===0)heal(p,4,'SU2');
+      if(left<healingTicks&&left%20===0)heal(p,10,'SU2');
     }else if(p.now-p.lastCombat>=80){
       if(++p.regenTicks>=20){heal(p,4,'heal');p.regenTicks=0;}
     }else p.regenTicks=0;
     heal(p,p.recover,has(p,'T12')?'T12':'S10');p.recover=0;
     for(const {q,a,amount} of p.shoves)if(q.hp){
       const origin={x:q.x,y:q.y};
-      shift(q,a,amount,true);
+      // Concurrent pulls may have already moved this victim toward the caster.
+      const travel=amount<0 ? Math.max(amount,Math.min(0,2.2-dist(p,q))) : amount;
+      if(!travel)continue;
+      shift(q,a,travel,true);
       if((origin.x!==q.x||origin.y!==q.y)&&(amount<0||amount>1)){
         if(amount<0){
           // One fist per release, reaching the farthest successful pull along its axis.
@@ -604,5 +693,5 @@ export function record(p,source,n,raw){
       p.recover+=recovery-delayed;
       if(delayed)after(p,20,()=>{p.recover+=delayed;});
     }
-  }else if(p.gold>p.now){p.counter+=n/2;p.gatherStart=p.now;}
+  }
 }

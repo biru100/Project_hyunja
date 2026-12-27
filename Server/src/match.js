@@ -37,7 +37,7 @@ function topFive(players, stat) {
 
 function resolveDamage(hit, alive, cues) {
   const [source, target] = hit;
-  if (source) {
+  if (source && hit[5]!=='noBonus') {
     // Only the bonus above the first two kills is gated on repeated sword hits.
     const kills=hit[5]==='followUp' ? Math.min(source.kills,fx.unrestrictedBladeKills) : source.kills;
     hit[2] += kills * RULES.attackPerKill;
@@ -93,7 +93,7 @@ export class Match {
     const index = this.players.length;
     const [x,y] = spawn(index,this.fullRoster,RULES.capacity);
     const player = {
-      id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], marks:new Map(), retaliated:new Map(),
+      id: id ?? index + 1, nickname, victoryLine, maxHp:RULES.maxHp, hp: RULES.maxHp, mode: 'attack', augment: '', cards:[], pendingSkills:[], jobs:[], lines:[], marks:new Map(), markReady:new Map(), retaliated:new Map(),
       shoves:[], extra:[], heals:[], impact:0, knockback:0, shield:0, counter:0, counterReady:0, recover:0,
       lastCombat:0, regenTicks:0, received:0, combo:0, speedStacks:0, count:0, seq: 0, online: true,
       x, y,
@@ -227,14 +227,14 @@ export class Match {
           p.scent = {target:p.target,start:this.tick};
         p.scent.last = this.tick;
       }
-      // Freeze the step pose in world space. The gathering shards follow the body.
-      if(p.gold>this.tick && (!p.stepTrail || this.tick-p.stepTrail.start>=14) &&
+      // Freeze the step pose in world space while the shield follows the body.
+      if(p.mode==='evade' && p.gold>this.tick && (!p.stepTrail || this.tick-p.stepTrail.start>=14) &&
         (p.x!==p.beforeX || p.y!==p.beforeY)){
         p.stepTrail={kind:'S15',owner:p.id,start:this.tick,x:Math.round(p.beforeX),y:Math.round(p.beforeY),
           pose:(p.hair??0)*6+this.walkFrame(p),right:p.x>p.beforeX};
       }
     }
-    for (const p of alive) fx.releaseRoar(p,alive);
+    for (const p of alive) fx.releaseRoar(p,alive,acquire);
     for (const p of alive) fx.releaseCounter(p,alive,attacks,this.cues);
     this.hazards.prune(this.tick);
     for (const p of this.players) {
@@ -463,6 +463,7 @@ export class Match {
     }
     const feedback=[];
     for(const p of this.players){
+      for(const line of p.lines)if(line.until>this.tick)cues.push(line);
       // Follow the caster until release. Keep a fallen caster's last point for the visual only.
       if(p.rebound && this.tick-p.rebound.start<fx.reboundLifetime){
         const {start,x,y}=p.rebound;
@@ -474,17 +475,13 @@ export class Match {
       // Only the current phase survives a snapshot. The last eight guard ticks are visual fade.
       if(p.hp && p.ironHit!=null && this.tick-p.ironHit<21)
         cues.push({kind:'S07Hit',owner:p.id,start:p.ironHit});
-      else if(p.hp && p.mode==='guard' && p.iron && this.tick<p.iron+8)
+      else if(p.hp && p.ironHit==null && p.mode==='guard' && p.iron && this.tick<p.iron+8)
         cues.push({kind:'S07',owner:p.id,start:p.iron-20});
       if(p.hp){
         if(p.anchor>this.tick && p.cards.includes('S09'))cues.push({kind:'S09',owner:p.id,start:p.anchor-40});
-        if(p.tauntEnd>this.tick && p.taunt?.hp)cues.push({kind:'S09Eye',owner:p.id,start:p.tauntEnd-24});
-        if(p.guardingQi && p.shield>0)cues.push(p.guardingQi);
-        if(p.gold>this.tick){
-          if(p.stepTrail && this.tick-p.stepTrail.start<14)cues.push(p.stepTrail);
-          if(p.gatherStart!=null && this.tick-p.gatherStart<18)
-            cues.push({kind:'S15Gather',owner:p.id,start:p.gatherStart});
-        }
+        if(p.tauntEnd>this.tick && p.taunt?.hp)cues.push({kind:'S09Eye',owner:p.id,start:p.tauntEnd-40});
+        if(p.guardingQi && p.qiLeft>0)cues.push(p.guardingQi);
+        if(p.gold>this.tick&&p.stepTrail&&this.tick-p.stepTrail.start<14)cues.push(p.stepTrail);
       }
       feedback.push(...p.previousFeedback,...p.recentFeedback);
     }
@@ -499,7 +496,7 @@ export class Match {
 }
 
 const followCaster=new Set(['HU3','SU1','SU2','TU1','TU2','TU3']);
-const effectRadius={SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
+const effectRadius={H03:144,H06:144,SU1:152,SU1Finish:180,TU1:144,TU2:172.8,TU3:144,TU3Burst:144};
 
 // Room.view makes a shallow copy per connection. Index the shared, immutable
 // snapshot once and discard the index with it, even across simultaneous rooms.
@@ -662,13 +659,13 @@ export function nearby(state, self, wide = false, spectator = false, viewport) {
     if (wide && (visible.has(c.owner) || c.kind==='HU2' && visible.has(c.target))) return true;
     if (view && (c.kind==='wallImpact'||c.kind==='S11')) return view.intersects(c,72);
     if (view && c.kind==='S15') return view.intersects(c,90/view.scale);
-    if (view && c.kind==='S13') return view.intersects(c,64.8);
+    if (view && c.kind==='S13') return view.intersects(c,86.4);
     if (view && c.kind==='HU1') return view.intersects(c,164);
     if(c.kind==='wallImpact'||c.kind==='S11')
       return (visible.has(c.target)||visible.has(c.owner)) && distance2(c,focus)<=RULES.sight**2;
     if(c.kind==='S13')
-      return focus && (visible.has(c.owner)||distance2(c,focus)<=64.8**2);
-    if(['S09','S09Eye','S12','S15','S15Gather'].includes(c.kind))return visible.has(c.owner);
+      return focus && (visible.has(c.owner)||distance2(c,focus)<=86.4**2);
+    if(['H08','S09','S09Eye','S12','S15'].includes(c.kind))return visible.has(c.owner);
     if(c.kind==='rebound')return c.owner===focus?.id;
     if(c.kind==='HU2')return visible.has(c.target);
     if(c.kind==='HU3'||c.kind==='HU3Bloom'){
@@ -687,6 +684,11 @@ export function nearby(state, self, wide = false, spectator = false, viewport) {
     if(c.kind==='wallImpact'||c.kind==='S11'||c.kind==='S13'||c.kind==='S15'){
       const {owner,target,...point}=c;
       cues[i]=point;
+    }
+    if(c.kind==='H03'||c.kind==='H06'){
+      const {owner,target,until,...line}=c;
+      if(c.kind==='H03')line.radius=Math.round(line.radius/5)*5;
+      cues[i]=line;
     }
     if(!c.cuts)continue;
     const packed=state.alive>16 || players.length>6;

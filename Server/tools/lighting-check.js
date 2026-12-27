@@ -78,32 +78,43 @@ function checkPixels(state) {
   function expect(ok,description) {
     if (!ok) throw new Error(description);
   }
-  const dpr=ctx.getTransform().a;
-  const scale=Math.min((canvas.clientWidth-70)/rules.width,(canvas.clientHeight-100)/rules.height);
-  const r=wall ? Math.min(20,Math.max(12,scale*23)) : 18;
   const center=state.players[0];
+  // The camera zooms during a duel and can spread out labels and bodies.
+  // Sample the displayed fighter at its measured transform on both screens.
+  const sprite=lighting.sprite;
+  const isolated=surface(cell,cell).getContext('2d',{willReadFrequently:true});
+  let body;
+  lighting.sprite=function(context,row,pose,at,left,top,size,flash,flip){
+    const focus=position(frame.players.find(p=>p.id===center.id));
+    if(at.x===focus.x && at.y===focus.y) {
+      body={left,top,unit:size/32,matrix:context.getTransform()};
+      // Capture the actual lighting pass separately from ink and petals that
+      // may cover the face after a skill's local light has already expired.
+      isolated.clearRect(0,0,cell,cell);
+      sprite.call(this,isolated,row,pose,at,1,1,32,flash,flip);
+    }
+    return sprite.apply(this,arguments);
+  };
   function sample(x,y,w=1,h=1) {
-    const {x:px,y:py}=position(frame.players.find(p=>p.id===1));
-    const cx=canvas.clientWidth/2+(wall ? (px-rules.width/2)*scale : 0);
-    const cy=canvas.clientHeight/2+(wall ? (py-rules.height/2)*scale+10 : 0);
-    const factor=Math.round(r*2)/32*dpr;
-    return ctx.getImageData(Math.round(Math.round(cx-r)*dpr+x*factor),
-      Math.round(Math.round(cy-r)*dpr+y*factor),Math.round(w*factor),Math.round(h*factor)).data;
+    const {left,top,unit,matrix}=body;
+    const point=matrix.transformPoint({x:left+x*unit,y:top+y*unit});
+    return ctx.getImageData(Math.round(point.x),Math.round(point.y),
+      Math.round(w*unit*Math.abs(matrix.a)),Math.round(h*unit*Math.abs(matrix.d))).data;
   }
-  const face=()=>sample(11,8,11,5);
+  const face=()=>isolated.getImageData(12,9,11,5).data;
   const diff=(a,b)=>a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0);
   function reset() {
     frame=null;
     clock=0;
     update(state);
   }
-  function paint(change) {
+  function paint(change,elapsed=35) {
     const next=structuredClone(state);
     next.tick+=2;
     change(next);
     clock=100;
     update(next);
-    clock+=35;
+    clock+=elapsed;
     draw();
     return next;
   }
@@ -151,30 +162,34 @@ function checkPixels(state) {
   for(const [i,name] of ['blade','thrust','poison'].entries()) {
     reset();
     const next=paint(s=>{
-      if (i===2) Object.assign(s.players[0],{spraying:true,augment:'tang',reach:115.2});
+      if (i===2) Object.assign(s.players[0],{spraying:true,actionMask:1,augment:'tang',reach:115.2});
       else s.swings=[{x:center.x-50,y:center.y,tick:s.tick-1,angle:0,from:2,thrust:i===1}];
     });
-    expectColour(name,i);
     if (i===2) {
+      // The spray now uses a half-second Poison Wind sheet instead of a light.
+      expect(feedback.winds.length===1 && feedback.winds[0].reach===115.2,'poison wind');
+      expect(!impacts.size && !lighting.lights.length,'poison triggered an extra flash');
       clock=200;
+      next.players[0].actionMask=0;
       update({...next,tick:next.tick+2});
-    }
+      expect(feedback.winds.length===1,'duplicate poison wind');
+    } else expectColour(name,i);
     clock=600;
     draw();
-    expect(!lighting.lights.length,name+' residual light');
+    expect(!lighting.lights.length && !feedback.winds.length,name+' residual light or wind');
   }
   if (!wall) {
     reset();
-    const visible=paint(s=>Object.assign(s.players.find(p=>p.id===3),{spraying:true,reach:172.8}));
-    const first=lighting.lights[0].power;
+    const visible=paint(s=>Object.assign(s.players.find(p=>p.id===3),{spraying:true,actionMask:1,reach:172.8}));
+    const first=feedback.winds[0];
     clock=200;
     update({...visible,tick:4,players:visible.players.filter(p=>p.id!==3)});
     expect(!lighting.lights.length,'offscreen poison');
     clock=600;
     update({...visible,tick:12});
-    expect(lighting.lights[0].power>=first,'new poison on re-entry');
+    expect(feedback.winds.length===1 && feedback.winds[0].start>first.start,'new poison on re-entry');
   }
-  const durations={HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:60,TU1:24,TU2:60,TU3:12};
+  const durations={HU1:8,HU2:24,HU3:12,SU1:60,SU2:80,SU3:80,TU1:24,TU2:60,TU3:12};
   const cue=kind=>({kind,x:center.x,y:center.y,owner:1,target:1,angle:0,start:state.tick+2,until:state.tick+2+durations[kind]});
   // The two back layers can extend down to the ankles. Check the whole pose,
   // including simultaneous lighting of the selected hair and body.
@@ -227,8 +242,15 @@ function checkPixels(state) {
   paint(s=>s.cues=[cue(['HU3','SU2','TU2'][strongest])]);
   expect(!diff(mixed,face()),'weaker lights should not overexpose an existing glow');
   reset();
-  paint(s=>{overlap(s);s.players[0].hp--;});
+  paint(s=>{overlap(s);s.players[0].hp--;},flashMs-1);
   expect(impacts.size===1 && diff(mixed,face())>80,'white impact has priority');
+  reset();
+  paint(s=>{
+    Object.assign(s.players[0],{augment:'shaolin',mode:'guard',impact:1});
+    s.cues=[{kind:'S07Hit',start:s.tick,owner:center.id}];
+  });
+  const pixel=isolated.getImageData(0,0,cell,cell).data;
+  expect(pixel.some((v,i)=>i%4===0 && v===255 && pixel[i+1]===220 && pixel[i+2]===83),'yellow Diamond Body flash');
   reset();
   const warning=paint(s=>s.cues=[{...cue('TU3'),owner:2}]);
   const lastX=warning.players[1].x;
@@ -246,6 +268,7 @@ function checkPixels(state) {
   clock=700;
   update({...old,tick:old.cues[0].until,watching:2,cues:[],targets:[1,2],targetNames:['A','B']});
   expect(!lighting.lights.length,'spectator cut replayed a stale cue');
+  lighting.sprite=sprite;
   return flashes;
 }
 
@@ -278,7 +301,7 @@ async function check(page,phone) {
   // also exercise late entry while the client may still be building its cache.
   if (profile) {
     await page.waitForTimeout(500);
-    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===11);
+    if (baseline<0) await page.waitForFunction(()=>lighting.frames.size===lastAppearanceRow+1);
   }
   const firstDrawMs=await page.evaluate(state=>{
     ws.onmessage=null;

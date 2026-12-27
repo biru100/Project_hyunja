@@ -81,8 +81,9 @@ try{
     console.log(name,result.initial.join(' '));
   }
 
-  await sample('charge',replay('H02 H04 H09 H10 H15 HU2',[6,7],'guard'),[/차력·잔향  21/,/−21/]);
-  await sample('follow',replay('S02 S05 S07 S11 S13 SU1',[7,8]),[/추가타  12/,/−12/]);
+  await sample('charge',replay('H02 H04 H09 H10 H15 HU2',[6,7],'guard'),[/차력·잔향  29/,/−29/]);
+  await sample('flurry-speed',replay('S02 S05 S07 S11 S13 SU1',[7,8]),[/나한연권 \+20%/],/추가타|−[0-9]/);
+  await sample('swift',replay('H02 H05 H07 H11 H15 HU1',[1,5]),[/유운보 3\/5/]);
   await sample('normal-stack',replay('T02 T06 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('stack',replay('T02 T04 T07 T12 T13 TU1',[36,37]),[],/−[0-9]|독 [0-9]|폭발 임박/);
   await sample('poison',replay('T02 T04 T07 T12 T13 TU1',[48,49]),[/오독 폭발  90/,/−90/],/독 4\/5/);

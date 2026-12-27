@@ -75,7 +75,7 @@ Shader "Hyunja/Arena Sage"
                 #ifndef UNITY_COLORSPACE_GAMMA
                     color = LinearToSRGB(saturate(color));
                 #endif
-                // Preserve the atlas's #211b2b outline during both kinds of flash.
+                // Preserve the atlas's #211b2b outline during all hit flashes.
                 if (_Flash > .5)
                 {
                     half3 outline = half3(33,27,43) / 255.0;
@@ -84,6 +84,7 @@ Shader "Hyunja/Arena Sage"
                         source = LinearToSRGB(source);
                     #endif
                     color = _Flash > 1.5 ? half3(1,1,1) : half3(141,229,255) / 255.0;
+                    if (_Flash > 2.5) color = half3(255,220,83) / 255.0;
                     if (all(abs(source - outline) < .002)) color = outline;
                 }
                 return half4(color, ink.a * i.opacityFlip.x);

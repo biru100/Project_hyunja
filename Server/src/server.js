@@ -602,7 +602,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
     if (info !== ws.info) ws.send(info);
     ws.info = info;
     const self = {id:rest.selfId, seq:ws.member.player?.seq ?? 0, kills:ws.member.player?.kills ?? 0,
-      stealthReady:player?.stealthReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
+      stealthReady:player?.stealthReady, whirlReady:player?.whirlReady, modeReady:player?.hp && !state.result ? player.modeReady : 0};
     // A skipped broadcast leaves the owner's activations queued until the next writable frame.
     const skillCasts = player?.hp && !state.result ? player.skillCasts?.splice(0,255) : undefined;
     // Pages opened before an update keep the format that they can read.
@@ -620,7 +620,7 @@ async function createArena({display, origin, openTunnel, portal, adminCode, stan
       gauge = power || gauge.flags ? {power,flags:gauge.flags,timer:0,target:0} : undefined;
     }
     ws.send(globalThis.battleFrame.encodeFrame({tick, alive, players, hits, swings, cues, walls, images, camera,
-      history:ws.frameHistory, targets, hazards,
+      history:ws.frameHistory, targets, hazards, legacy:ws.protocol!==globalThis.battleFrame.protocol,
       healthEvents:withHealth ? match.healthEvents : undefined,
       feedback:withPoison ? feedback?.filter(e=>e.kind!=='stack') : feedback, gauge, skillCasts, ranking}, self, RULES, withPoison, withScent, withStrong, withPalette, withMotion));
   }

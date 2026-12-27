@@ -52,7 +52,7 @@ function cardAttack(augment) {
   states.push(m.snapshot());
   if (augment==='shaolin') {
     while (m.tick<5) m.step();
-    assert.equal(m.tickHits[0].damage,27);
+    assert.equal(m.tickHits[0].damage,33); // S02 at close range
     states.push(m.snapshot());
   }
   return states;
@@ -168,6 +168,7 @@ async function inspect(page, states, capture = false) {
         offset, warnings, buttons:buttons.map(b=>b.getBoundingClientRect().top)};
     };
     paint(0);
+    if (!wall && awaitingEntrance) $('previewArena').click();
   }, states);
   await page.waitForFunction(()=>canvas.width>0 && canvas.clientWidth>0);
   const before = await page.evaluate(()=>paint(25));
@@ -323,7 +324,7 @@ async function checkTravel(page,phone) {
       now=700;send(pull);
       const hit=[sample(716),sample(760),sample(800)];
       if (impactPose(impacts.get(1),716).x!==0) throw new Error('recoil opposes pull');
-      set(800,17,555,0,{walls:[{x:555,y:450,owner:1,until:77}]});
+      set(800,17,555,0,{walls:[{x:555,y:450,owner:1,until:97}]});
       const landing=sample(800);
       set(900,19,505,1,{watching:2});
       const cut=sample(900);
@@ -362,7 +363,11 @@ async function checkMotion(page, states, expected) {
       original.apply(this,arguments);
       if (Math.abs(at.x-480)>10) return;
       const t = c.getTransform(), dpr = canvas.width/canvas.clientWidth;
-      const foot = t.transformPoint(new DOMPoint(x+size/2,y+size*15/16));
+      // Transform around the same unsnapped pivot as the renderer. Rounding the
+      // sprite rectangle can otherwise move this point by up to .75 device px.
+      const scale=personalScale(canvas.clientWidth,canvas.clientHeight,1,frame.players,false);
+      const radius=Math.max(12,Math.min(24,scale*18));
+      const foot = t.transformPoint(new DOMPoint(canvas.clientWidth/2,canvas.clientHeight/2+radius*.875));
       pose = [foot.x/dpr-canvas.clientWidth/2,Math.atan2(-t.c,t.d)*180/Math.PI,
         Math.sign(t.a)*Math.hypot(t.a,t.b)/dpr,Math.hypot(t.c,t.d)/dpr];
     };
@@ -412,7 +417,7 @@ async function checkSectFrames(page, phone) {
         assert.equal(actor.actionMask,3);
       }
       states.push(m.snapshot());
-      const repeat = adjacent || (!fan && mode==='attack');
+      const repeat = adjacent; // S05 grants attack speed, never a second punch.
       const duration = repeat ? 150 : fan ? 250 : 280;
       const result=await page.evaluate(([states,duration,repeat,base])=>{
         let now=0, pose;
@@ -542,7 +547,7 @@ function forceStates(n,side=1) {
   const q=Object.assign(m.join({nickname:'소림'}),{x:690+side*64,y:450,ready:999,augment:'shaolin'});
   const states=[];
   for(let t=1;t<=62;t++){
-    if([3,13,23].slice(0,n).includes(t))q.extra.push([q,p,5]);
+    if([3,13].slice(0,n-1).includes(t))q.extra.push([q,p,5]);
     if(t===37){
       m.choose(p,{type:'choose',mode:'attack',seq:1});
       Object.assign(p,{first:false,count:4,ready:0});
@@ -588,8 +593,8 @@ async function checkForce(page,phone) {
       };
     },views);
     const sample=(...args)=>page.evaluate(a=>forceSample(...a),args);
-    assert.deepEqual(await sample(0),[]);
-    for(let i=1;i<=3;i++)assert.equal((await sample(i)).length,Math.min(i,n));
+    assert.deepEqual(await sample(0),[['forceStack',19,1]]);
+    for(let i=1;i<=3;i++)assert.equal((await sample(i)).length,Math.min(i+1,n));
     const full=Array.from({length:n},(_,i)=>['forceStack',20*i+19,1]);
     assert.deepEqual(await sample(4),full);
     const capture=key=>page.screenshot({path:'../Logs/browser/force-'+key+'-'+(phone?'phone':'wall')+'.png'});

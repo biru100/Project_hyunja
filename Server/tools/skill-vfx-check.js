@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { Match, nearby, RULES } from '../src/match.js';
-import { ultimate, prepare, punch, damage } from '../src/effects.js';
+import { ultimate, prepare, punch } from '../src/effects.js';
 import { serve } from '../src/server.js';
 
 const dir = '../Logs/skills';
@@ -85,13 +85,13 @@ for(const finish of [false,true]){
       samples.set((finish?600:500)+age,{...qi.snapshot(),spectators:0});
   }
 }
-// Miss on the first evade, then re-enter evade while the petals still follow the caster.
+// Re-entering evade during the four-second cooldown must not restart either layer.
 const whirlMatch=new Match();
 const swordsman=Object.assign(whirlMatch.join(),{x:690,y:450,ready:999,mode:'evade',augment:'hwasan',
   cards:'H02 H04 H07 H10 H14 HU3'.split(' ')});
 Object.assign(whirlMatch.join(),{x:795,y:450,ready:999,mode:'guard',augment:'shaolin'});
 for(let age=0;age<=28;age++){
-  // Stage overlapping effects at fixed ages, independently of the input cooldown.
+  // Isolate the card cooldown from the stance switch cooldown.
   if(age===7)swordsman.mode='attack';
   if(age===8)whirlMatch.choose(swordsman,{type:'choose',mode:'evade',seq:age});
   whirlMatch.step();
@@ -123,7 +123,7 @@ for(let age=0;age<=11;age++){
 }
 assert.equal(samples.get(1001).swings[0].pull,145);
 assert.equal(samples.get(1001).feedback.filter(e=>e.kind==='S03').length,2);
-// During SU1 only the successful release uses S03. The normal flurry and finisher resume.
+// SU1 does not displace opponents, so S03 must not draw a pull over the flurry.
 const combo=new Match();
 const casterS=Object.assign(combo.join(),{x:650,y:450,augment:'shaolin',root:100,ready:999,
   cards:monk.cards});
@@ -144,13 +144,14 @@ for (const dir of [-1,1]) {
   for(const d of [72,90])Object.assign(room.join(),{x:720+dir*d,y:450,augment:'shaolin',root:100,ready:999,cards:['S02']});
   room.tick=20;
   if(dir===1)assert.equal(ultimate(actor,20,room.players),'applied');
-  actor.first=true;
+  actor.first=dir!==1;
   const base=dir===1?1300:1200;
   for(let age=0;age<=60;age++){
+    if(age===1)actor.first=true;
     if(age===1 || (dir===1 && age===9))actor.punch={x:dir,y:0,due:room.tick+1};
     room.step();
     actor.ready=999;
-    if(age===1)assert.equal(actor.x,720+dir*28.8);
+    if(age===1)assert.equal(actor.x,dir===1 ? 738 : 720-28.8);
     if([0,1,3,9,10,60].includes(age))samples.set(base+age,structuredClone({...room.snapshot(),spectators:0}));
   }
   assert.equal(samples.get(base+1).swings[0].quick,true);
@@ -162,8 +163,8 @@ for (const hitAt of [0,8,99]) {
     cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
   const attacker=Object.assign(duel.join(),{x:795,y:450,mode:'guard',augment:'shaolin',ready:999});
   for(let age=0;age<=30;age++){
+    if(age===hitAt)attacker.extra.push([attacker,monk,10]);
     duel.step();
-    if(age===hitAt)damage([attacker,monk,10],duel.players);
     const state=duel.snapshot();
     state.players[0].walkFrame=4;
     samples.set(1400+hitAt*40+age,structuredClone({...state,spectators:0}));
@@ -191,11 +192,22 @@ for(const [base,mode,cards] of [
   const p=Object.assign(m.join(),{x:690,y:450,mode,augment:'shaolin',ready:999,hair:1,
     cards:('S02 S06 '+cards+' SU1').split(' ')});
   const enemy=Object.assign(m.join(),{x:740,y:450,ready:999,root:100,augment:'tang'});
-  if(base===7200 || base===7400)m.walls.push({x:690,y:450,until:100,owner:p.id});
+  if(base===7200 || base===7400)m.walls.push({x:690,y:450,until:80,owner:p.id});
   for(let age=0;age<=41;age++){
     if(base===7300 && age===3)enemy.extra.push([enemy,p,4]);
     m.step();
     samples.set(base+age,structuredClone({...m.snapshot(),spectators:0}));
+  }
+}
+// A split opener counts once toward a fourth blade. Reuse the same scene for a flank.
+for(const [base,mode,count] of [[7500,'attack',1],[7600,'attack',2],[7700,'guard',1]]){
+  const m=new Match();
+  Object.assign(m.join(),{x:690,y:450,mode,augment:'hwasan',ready:999,longCount:3,
+    cards:'H03 H06 H08 H10 H13 HU1'.split(' ')});
+  for(let i=0;i<count;i++)Object.assign(m.join(),{x:790,y:450+i*45,ready:999,root:100,augment:'shaolin'});
+  for(let age=0;age<=23;age++){
+    m.step();
+    if([1,4,7,22,23].includes(age))samples.set(base+age,structuredClone({...m.snapshot(),spectators:0}));
   }
 }
 // Follow one target, turn to a higher stack on the left, then disengage.
@@ -255,7 +267,12 @@ try{
         if (!wall && awaitingEntrance) $('previewArena').click();
         if (!canvas.clientWidth) throw new Error('Skill replay needs a visible arena');
         const draws=[];
-        const original=ctx.drawImage, badge=chargeIcon;
+        const original=ctx.drawImage, badge=chargeIcon, ring=drawRing;
+        drawRing=function(...args){
+          if(args[3]==='#ffadc5')draws.push(['flank',1]);
+          if(args[3]===undefined)draws.push(['shield',1]);
+          return ring(...args);
+        };
         // The HUD stamps the same rock/arrow twice to show charge progress.
         // Only count projectiles drawn in world space for the timeline checks.
         chargeIcon=function(...args) {
@@ -267,7 +284,12 @@ try{
           const skill=Object.entries(skills).find(([,s])=>(s.surface || s.image)===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
-          if(skill?.[0]==='scent'||skill?.[0]==='strongScent'){
+          if(image===attack && whirls.size)draws.push(['blade'+draws.filter(([name])=>name.startsWith('blade')).length,
+            Math.sign(ctx.getTransform().a)]);
+          if(skill?.[0]==='wall' && (!frame.walls.length || draws.some(([name])=>name==='wall'))){
+            const count=draws.filter(([name])=>name.startsWith('shock')).length;
+            draws.push(['shock'+count,y/h*skill[1].columns+x/w]);
+          } else if(skill?.[0]==='scent'||skill?.[0]==='strongScent'){
             draws.push(['strong',skill[0]==='strongScent']);
             const index=y/h*skill[1].columns+x/w;
             draws.push([index>=90?'trail':'coil',index]);
@@ -287,7 +309,7 @@ try{
           else if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
           original.call(this,image,x,y,w,h,...rest);
         };
-        try{draw()}finally{ctx.drawImage=original;chargeIcon=badge}
+        try{draw()}finally{ctx.drawImage=original;chargeIcon=badge;drawRing=ring}
         return Object.fromEntries(draws);
       },view);
     };
@@ -326,13 +348,17 @@ try{
     assert.equal((await show(54)).fist,81);
     const finish=await show(60);
     assert.equal(finish.fist,90);
-    assert.ok(!('wall' in finish || 'mint' in finish));
+    assert.ok(!('mint' in finish));
+    if(!mobile) assert.equal(finish.wall,43);
     await page.screenshot({path:dir+'/finish-'+screen+'.png'});
     assert.equal((await show(63,1,true)).fist,94);
     assert.equal((await show(63,1,true)).fist,94);
     assert.ok(!('fist' in await show(74)));
-    assert.ok('gold' in await show(79,2));
-    assert.ok(!('gold' in await show(80,2)));
+    const lastBuffs=await show(79,2);
+    assert.ok('gold' in lastBuffs);
+    if(!mobile)assert.equal(lastBuffs.wall,59);
+    const expiredBuffs=await show(80,2);
+    assert.ok(!('gold' in expiredBuffs || 'wall' in expiredBuffs));
     assert.deepEqual(await show(120),{});
     // Replay the warning disappearing without sending a second cue.
     const base = samples.get(120);
@@ -393,7 +419,11 @@ try{
       assert.deepEqual(await veil(43),{});
     }
     for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
-      const sample=key=>show(key,focus,watching);
+      const sample=async key=>{
+        const {forceStack,...guard}=await show(key,focus,watching);
+        assert.equal(forceStack,19); // H09 starts charged while H12 shields the caster.
+        return guard;
+      };
       assert.deepEqual(await sample(500),{qiGuard:602});
       assert.deepEqual(await sample(512),{qiGuard:620});
       if(focus===1)await page.screenshot({path:dir+'/qi-'+screen+'.png'});
@@ -411,16 +441,16 @@ try{
     for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
       // Focus on the other fighter so the phone must show a nearby cast even on a miss.
       const whirl=age=>show(700+age,focus,watching);
-      const layers=i=>({whirlBack:i,whirlFront:i});
+      const layers=i=>({whirlBack:i,whirlFront:i,...(i<9 && {blade0:1,blade1:-1})});
       assert.deepEqual(await whirl(0),layers(0));
       assert.deepEqual(await whirl(2),layers(3));
       if(focus===2 || mobile) await page.screenshot({path:dir+'/whirl-'+(mobile&&focus===1?'self':mobile&&watching?'watch':screen)+'.png'});
       assert.deepEqual(await whirl(6),layers(9));
-      assert.deepEqual(await whirl(8),layers(0));
-      assert.deepEqual(await whirl(10),layers(3));
-      assert.deepEqual(await whirl(10),layers(3));
-      assert.deepEqual(await whirl(18),layers(15));
-      assert.deepEqual(await whirl(27),layers(28));
+      assert.deepEqual(await whirl(8),layers(12));
+      assert.deepEqual(await whirl(10),layers(15));
+      assert.deepEqual(await whirl(10),layers(15));
+      assert.deepEqual(await whirl(18),layers(27));
+      assert.deepEqual(await whirl(27),{});
       assert.deepEqual(await whirl(28),{});
     }
     for (const [focus,watching] of [[1,false],[2,false],[2,true]]) {
@@ -471,8 +501,8 @@ try{
     assert.deepEqual(await show(1360),{fist:90});
     await page.evaluate(()=>{frame=null;});
     assert.deepEqual(await show(1100),{});
-    assert.deepEqual(await show(1101),{hundredStep:0});
-    assert.deepEqual(await show(1102),{hundredStep:1});
+    assert.deepEqual(await show(1101),{fist:1});
+    assert.deepEqual(await show(1102),{fist:3});
     assert.deepEqual(await show(1109),{fist:13});
     assert.deepEqual(await show(1160),{fist:90});
     // Identical poses can occupy one position. A later cast has its own clock.
@@ -527,11 +557,21 @@ try{
       assert.deepEqual(await diamond(0,0),{diamond:base+41});
       assert.deepEqual(await diamond(0,21),{});
     }
+    for(const [base,count] of [[7500,6],[7600,8]]){
+      const rays=await show(base+1);
+      assert.deepEqual(rays,Object.fromEntries(Array.from({length:count},(_,i)=>['blink'+i,1])));
+      await page.screenshot({path:dir+'/split-'+base+'-'+screen+'.png'});
+      assert.deepEqual(await show(base+4),{});
+    }
+    assert.equal((await show(7707,2)).flank,1);
+    assert.equal((await show(7722,2)).flank,1);
+    assert.equal((await show(7723,2)).flank,undefined);
     for(const base of [6000,6100]){
       for(const watching of [false,true]){
         for(const age of [0,3,5,5,7,12,13]){
           const draws=await show(base+age,1,watching);
           assert.equal(draws.rebound,age<13?Math.floor(age*1.5):undefined);
+          assert.equal(draws.shock0,age>=5&&age<11?Math.floor((age-5)/2):undefined);
           if(age===5 && !watching && base===6000)
             await page.screenshot({path:dir+'/rebound-'+screen+'.png'});
         }
@@ -540,16 +580,20 @@ try{
     }
     for(const watching of [false,true]){
       for(const age of [0,5,6,6,12,23]){
-        const {roar}=await show(7000+age,2,watching);
+        const {roar,shock0}=await show(7000+age,2,watching);
+        assert.equal(shock0,age===6?0:undefined);
         assert.equal(roar,age<23?Math.floor(age*1.5):undefined);
         if(age===6&&!watching)await page.screenshot({path:dir+'/roar-'+screen+'.png'});
       }
       const guard=await show(7104,2,watching);
-      assert.deepEqual([guard.anchor,guard.eye],[6,66]);
-      assert.equal((await show(7124,2,watching)).eye,undefined);
-      assert.equal((await show(7140,2,watching)).anchor,undefined);
+      assert.deepEqual([guard.anchor,guard.eye],[6,63]);
+      assert.equal((await show(7124,2,watching)).eye,81);
+      const ended=await show(7140,2,watching);
+      assert.equal(ended.eye,undefined);
+      assert.equal(ended.anchor,undefined);
       const enhanced=await show(7205,2,watching);
       assert.equal(enhanced.palm,27);
+      assert.equal(enhanced.shock0,0);
       assert.equal(enhanced.wallImpact,undefined);
       for(const age of [5,7,7,13,14]){
         const normal=await show(7400+age,2,watching);
@@ -557,12 +601,17 @@ try{
         assert.equal(normal.palm,undefined);
         if(age===7&&!watching)await page.screenshot({path:dir+'/wall-impact-'+screen+'.png'});
       }
-      assert.equal((await show(6005,2,watching)).guarding,0);
+      const shield=await show(6005,2,watching);
+      assert.equal(shield.guarding,0);
+      assert.equal(shield.shield,1);
       const step=await show(7304,2,watching);
       assert.equal(step.trail%53,6);
-      assert.equal(step.gather%53,27);
+      assert.equal(step.gather,undefined);
+      assert.equal(step.shield,1);
       if(!watching)await page.screenshot({path:dir+'/step-'+screen+'.png'});
-      assert.equal((await show(7340,2,watching)).trail,undefined);
+      const expired=await show(7340,2,watching);
+      assert.equal(expired.trail,undefined);
+      assert.equal(expired.shield,undefined);
     }
     // A moving body, the release point and the later body position must not be conflated.
     await show(6007);

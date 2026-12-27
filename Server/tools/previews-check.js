@@ -46,9 +46,9 @@ try{
           const ids=await Promise.all(buttons.map(async b=>{
             const img=b.querySelector('img');
             await img.decode();
-            if(['T04','T05','T06'].includes(b.dataset.choice)){
+            if(['H03','H05','H10','S01','S05','S07','S12','S15','SU2','T04','T05','T06','T11'].includes(b.dataset.choice)){
               const {width,height}=img.getBoundingClientRect();
-              if(Math.abs(height-width*112/184)>1)throw Error('Caption visible on '+b.dataset.choice+' '+width+'x'+height);
+              if(getComputedStyle(img).objectFit!=='cover'||Math.abs(height-width*112/184)>1)throw Error('Caption visible on '+b.dataset.choice+' '+width+'x'+height);
             }
             if(!img.src.endsWith('/'+b.dataset.choice+'.webp'))throw Error(img.src);
             return b.dataset.choice;

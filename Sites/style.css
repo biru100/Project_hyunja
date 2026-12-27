@@ -72,8 +72,12 @@ details{border-bottom:1px solid #e1d7c6}
 summary{padding:12px 0;cursor:pointer;font-weight:700}
 .technique{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:0 0 15px}
 .technique img{display:block;max-width:100%;height:auto;border-radius:9px;background:#0b1a2e}
-/* Show the original action without the outdated poison captions. */
-.technique :is(img[src$="/T04.webp"],img[src$="/T05.webp"],img[src$="/T06.webp"]){aspect-ratio:184/112;object-fit:cover;object-position:top}
+/* Keep in sync with the uncaptioned previews in Server/public/style.css. */
+.technique img:is(
+  [src$="/H03.webp"],[src$="/H05.webp"],[src$="/H10.webp"],
+  [src$="/S01.webp"],[src$="/S05.webp"],[src$="/S07.webp"],[src$="/S12.webp"],[src$="/S15.webp"],[src$="/SU2.webp"],
+  [src$="/T04.webp"],[src$="/T05.webp"],[src$="/T06.webp"],[src$="/T11.webp"]
+){aspect-ratio:184/112;object-fit:cover;object-position:top}
 .technique p{flex:1 1 180px;white-space:pre-line;line-height:1.6;color:#3a4558;word-break:keep-all}
 #share{text-align:center;width:min(400px,93vw)}
 #share img{width:min(244px,100%);height:auto;border:1px solid #d6c6ad;image-rendering:pixelated}

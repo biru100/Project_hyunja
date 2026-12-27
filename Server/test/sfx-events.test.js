@@ -149,7 +149,7 @@ test('poison explosion, healing under fire and confirmed defenses use distinct f
   assert.deepEqual(phone.send(guard(42,'SU2')), ['heal']);
 });
 
-test('H07 plays only at a confirmed parry and S05 only on a damaging follow-up', () => {
+test('H07 plays only at a confirmed parry and S05 never emits a second punch', () => {
   const phone = listen(false), wall = listen();
   for (const listener of [phone,wall]) {
     listener.send(state(10));
@@ -160,8 +160,8 @@ test('H07 plays only at a confirmed parry and S05 only on a damaging follow-up',
     assert.deepEqual(listener.send({...block,tick:16}), []);
     assert.deepEqual(listener.send(state(18,{swings:[{tick:17,from:1,thrust:true}]})), ['fist']);
     const strike = {tick:20,owner:1,target:2,kind:'S05',value:12};
-    assert.deepEqual(listener.send(state(20,{feedback:[strike]})),
-      listener === phone ? ['land','fist'] : ['fist']);
+    assert.deepEqual(listener.send(state(20,{feedback:[strike]})),[]);
+    assert.deepEqual(listener.send(state(21,{feedback:[{...strike,tick:21,kind:'H06',value:5}]})),listener===phone ? ['land']:[]);
     assert.deepEqual(listener.send(state(22,{feedback:[{...strike,tick:22,value:0}]})), []);
   }
   const crowd = listen();

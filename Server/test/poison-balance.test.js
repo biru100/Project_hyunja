@@ -112,13 +112,13 @@ test('TU1 sprays at tick 24 even while evading, never twice with a regular spray
   }
 });
 
-test('T11 adds 3% per nearby poisoned enemy to evade, capped at four without T03 speed',()=>{
+test('T11 adds 6% then 2% per nearby poisoned enemy to evade, capped at four without T03 speed',()=>{
   const [m,p,...targets]=setup(100,110,120,130,140);
   p.mode='evade';
   for(let i=0;i<=targets.length;i++){
     if(i)p.poison.set(targets[i-1],{count:1,until:99});
     const [,x]=planMove(p,m.players,RULES);
-    assert.ok(Math.abs(p.x-x-5.8*(1+.03*Math.min(i,4)))<1e-8);
+    assert.ok(Math.abs(p.x-x-5.8*(1+[0,.06,.08,.10,.12,.12][i]))<1e-8);
   }
 });
 
@@ -132,7 +132,7 @@ test('T15 and TU1 ending together give one wide spray, including enemies beyond 
   while(m.tick<p.pull-1)m.step();
   inner.x=p.x+36;outer.x=p.x+3*36;far.x=p.x+4*36;
   m.step();
-  assert.deepEqual([inner,outer,far].map(q=>p.poison.get(q)?.count),[1,1,undefined]);
+  assert.deepEqual([inner,outer,far].map(q=>p.poison.get(q)?.count),[2,2,undefined]);
   assert.equal(p.sprayRadius,3.2*36);
   assert.ok(p.recentFeedback.some(e=>e.kind==='T15'));
 });
@@ -143,7 +143,7 @@ test('T15 sprays out to 3.2 units only when stealth ends',()=>{
   m.step();
   assert.equal(p.poison.size,0);
   m.step();
-  assert.equal(p.poison.get(edge).count,1);
+  assert.equal(p.poison.get(edge).count,2);
   assert.equal(p.poison.has(out),false);
   assert.equal(p.sprayRadius,3.2*36);
 });

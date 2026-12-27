@@ -464,6 +464,11 @@ function setMode(player) {
   for(const button of buttons){
     button.disabled = !active || remaining > 0 || (button.dataset.mode==='evade' && stunned);
     if(button.dataset.mode==='evade'){
+      if(frame.cards?.[4]==='H14'){
+        const left=Math.ceil((frame.whirlLeft||0)*rules.tickMs/1000);
+        button.querySelector('small').textContent=left>0?'회풍검 '+left+'초':'회풍검 준비';
+        continue;
+      }
       const seconds=Math.ceil(frame.stealthLeft*rules.tickMs/1000);
       button.querySelector('small').textContent=player.augment==='tang' && frame.cards?.length
         ? (seconds>0?'은신 '+seconds+'초':'은신 준비') : '거리 확보';
@@ -1020,7 +1025,7 @@ function updateEffects(state, now) {
     const prev = attacks.get(s.from);
     const windup = s.thrust && prev?.kind==='aim' ? smooth(Math.min(1,(now-prev.start)/300)) : 0;
     if (s.thrust)
-      attackPoses.set(s.from,{start:now,duration:s.doublePunch ? 300 : 280,repeat:s.doublePunch});
+      attackPoses.set(s.from,{start:now,duration:280});
     startMotion(s.from,s.thrust?'thrust':'blade',s.angle,now,windup);
   }
 
@@ -1247,7 +1252,8 @@ function drawAfterimages(tick,ox,oy,scale,r,w,h) {
 }
 
 const flurries = new Map();
-const anchors=new Map(), eyes=new Map(), guarding=new Map(), gathering=new Map();
+const anchors=new Map(), eyes=new Map(), guarding=new Map();
+const flankRings = new Set();
 const diamonds = new Map(), veils = new Map(), qiGuards = new Map(), guardHits = new Map(), whirls = new Map();
 const skillRanges = {TU1:144,TU2:172.8,TU3:144,HU3:108};
 
@@ -1347,11 +1353,42 @@ function drawPlumBlinks(tick,ox,oy,scale,crowded,front,markers) {
   }
 }
 
+// The first six frames of Plum Blink carry a white stroke from (15,100) to (160,75).
+// Aim the bundle at the same endpoint, even on phones without the target row.
+function drawSwordRays(c,index,x,y,scale,alpha) {
+  if (index<0 || index>=6) return;
+  const count = c.guards || 1;
+  const length = Math.max(24,c.radius)*scale;
+  const direction = c.angle*Math.PI/180;
+  const tx = x + c.radius*scale*Math.cos(direction), ty = y + c.radius*scale*Math.sin(direction);
+  for (let i=0;i<count;i++) {
+    const angle = c.angle + (i-(count-1)/2)*8;
+    const radians = angle*Math.PI/180;
+    skillFrame(skills.blink,index,tx-length/2*Math.cos(radians),ty-length/2*Math.sin(radians),
+      length*176/146,.5,.5,angle+10,alpha);
+  }
+}
+
+// Only the initial impact of Ground Wall. Stone slabs start rising at frame 3.
+function drawShock(age,x,y,radius,alpha) {
+  if (age>=0 && age<6)
+    skillFrame(skills.wall,Math.floor(age/2),x,y,radius/.29,.5,1-32/84,0,alpha);
+}
+
+function drawRing(x,y,radius,color='#ffd380',width=3) {
+  ctx.beginPath();
+  ctx.arc(x,y,radius,0,2*Math.PI);
+  ctx.strokeStyle=color;
+  ctx.lineWidth=width;
+  ctx.stroke();
+}
+
 function drawSkills(positions,ox,oy,scale,r,crowded,now) {
   flurries.clear();
   veils.clear();
-  anchors.clear(); eyes.clear(); guarding.clear(); gathering.clear();
+  anchors.clear(); eyes.clear(); guarding.clear();
   diamonds.clear();
+  flankRings.clear();
   whirls.clear();
   qiGuards.clear();
   guardHits.clear();
@@ -1367,18 +1404,20 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
       skillFrame(skills.ink,index,ox+c.x*scale,oy+c.y*scale,162*scale/.82,.1,.5,c.angle,alpha);
   }
   for (const w of frame.walls || []) {
-    const index = Math.floor(tick - (w.until-60));
-    if (index < 60) skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,alpha);
+    // Preserve the first and last nine ticks while stretching the hold to four seconds.
+    const age = tick - (w.until-80);
+    const index = Math.floor(age<9 ? age : age<71 ? 9+(age-9)*42/62 : age-20);
+    if (age>=0 && age<80) skillFrame(skills.wall,index,ox+w.x*scale,oy+w.y*scale,72*scale/.29,.5,1-32/84,0,alpha);
   }
   for (const c of frame.cues || []) {
     const t = (tick-c.start)*rules.tickMs/1000;
     const i = Math.floor(t*30);
     // Pose-dependent layers are drawn at the final crowd marker, not the raw position.
     switch(c.kind){
+      case 'H08': if(t>=0 && t<.8)flankRings.add(c.owner); continue;
       case 'S09': if(i<60)anchors.set(c.owner,i); continue;
-      case 'S09Eye': if(i<36)eyes.set(c.owner,60+i); continue;
+      case 'S09Eye': if(i<60)eyes.set(c.owner,60+Math.floor(i*36/60)); continue;
       case 'S12': if(i<90)guarding.set(c.owner,i*72+c.guards-1); continue;
-      case 'S15Gather': if(i<27)gathering.set(c.owner,26+i); continue;
     }
     // Draw around the final sprite position, including displaced crowd markers.
     if (c.kind==='S07' || c.kind==='S07Hit') {
@@ -1413,13 +1452,19 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
     const owner = positions.get(c.owner);
     const cx = owner?.x ?? x, cy = owner?.y ?? y;
     switch (c.kind) {
+      case 'H03':
+      case 'H06':
+        drawSwordRays(c,i,x,y,scale,alpha);
+        break;
       case 'S13':
-        skillFrame(skills.roar,i,x,y,64.8*scale*60/18.5,.5,.5,0,1);
+        skillFrame(skills.roar,i,x,y,86.4*scale*60/18.5,.5,.5,0,1);
+        drawShock(tick-c.start-6,x,y,86.4*scale,alpha);
         break;
       case 'wallImpact':
         if(i<13)skillFrame(skills.wallImpact,(c.angle+1)*13+i,x,y,108*scale,.5,.5,0,1);
         break;
       case 'S11':
+        drawShock(tick-c.start,x,y,36*scale,alpha);
         if(i<27)skillFrame(skills.palm,(c.angle+1)*27+i,x,y,128*scale,.5,.5,0,1);
         break;
       case 'S15':
@@ -1428,6 +1473,7 @@ function drawSkills(positions,ox,oy,scale,r,crowded,now) {
       case 'rebound': {
         // Follow the interpolated body until the server supplies the impact point.
         const follow = frame.tick-c.start < 5;
+        if (!follow) drawShock(tick-c.start-5,x,y,86.4*scale,alpha);
         skillFrame(skills.rebound,Math.floor(t*30),follow?cx:x,follow?cy:y,86.4*scale*44/19,.5,.5,0,1);
         break;
       }
@@ -1503,6 +1549,21 @@ function drawThrust(s, ox, oy, scale, now, crowded) {
   return true;
 }
 
+// Both attack sheets have a blade radius of 46 pixels in a 160 px cell.
+function drawBlade(sheet,x,y,angle,reach,sweep,crowded) {
+  const cell = sheet.naturalHeight;
+  if (!cell) return;
+  const index = Math.floor(sweep * (sheet.naturalWidth / cell));
+  const size = reach * 160 / 46;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = crowded ? 0.58 : 1;
+  ctx.drawImage(sheet, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
+  ctx.restore();
+}
+
 function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positions) {
   const radius = rules.reach * scale;
   const half = rules.halfArc * Math.PI / 180;
@@ -1548,35 +1609,23 @@ function drawSwings(ox, oy, scale, now, crowded, markers, focusId, span, positio
     ctx.fill();
     ctx.stroke();
   }
-  // Both sheets have a blade radius of 46 pixels in a 160 px cell.
-  const cellToReach = 160 / 46;
   for (let i = slashes.length - 1; i >= 0; i--) {
     const slash = slashes[i];
     const sheet = slash.strong ? attackStrong : attack;
-    const cell = sheet.naturalHeight;
-    const size = (slash.reach || rules.reach) * scale * cellToReach;
     const progress = (now - slash.start) / slashMs;
     if (progress >= 1) {
       slashes.splice(i,1);
       continue;
     }
-    if (!cell) continue;
     const sweep = bladeProgress(progress);
-    const index = Math.floor(sweep * (sheet.naturalWidth / cell));
+    const reach = slash.reach || rules.reach;
     if (frame.phase === 'battle') {
       // The first frames sweep from the lower right towards the top of the arc.
-      const reach = slash.reach || rules.reach;
       const angle = slash.angle + 0.93 - Math.min(1,sweep*4)*1.42;
       lighting.add(fire,slash.x+Math.cos(angle)*reach*0.68,slash.y+Math.sin(angle)*reach*0.68,
         reach*1.07,0.9*Math.min(1,(1-sweep)*1.6));
     }
-    ctx.save();
-    ctx.translate(ox + slash.x * scale, oy + slash.y * scale);
-    ctx.rotate(slash.angle);
-    ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = crowded ? 0.58 : 1;
-    ctx.drawImage(sheet, index*cell, 0, cell, cell, -size/2, -size/2, size, size);
-    ctx.restore();
+    drawBlade(sheet,ox + slash.x * scale,oy + slash.y * scale,slash.angle,reach*scale,sweep,crowded);
   }
   return warning;
 }
@@ -1627,7 +1676,7 @@ function beginTravel(state,previous,now) {
     if (!old) continue;
     const dx=p.x-old.x, dy=p.y-old.y;
     const pushed=!!(p.knockback & (ticks>1 ? 3 : 1));
-    if (p.augment==='shaolin' && state.walls?.some(w=>w.owner===p.id && w.until-60>previous.tick)) {
+    if (p.augment==='shaolin' && state.walls?.some(w=>w.owner===p.id && w.until-80>previous.tick)) {
       wallOffsets.delete(p.id);
       continue;
     }
@@ -2057,6 +2106,8 @@ function crowdMarkers(players, positions, focusId, w, h, top, focusColor, hideDe
 
 // Same 30 fps sheet as Unity: the 3 s hold is followed by 17 Break frames.
 function drawMountainMark(p,x,y,r,now) {
+  // Repeated bonus hits leave the orange mark in place for its full duration.
+  if (p.mountainMark) drawRing(x,y,r*1.22,'#ff953a',2);
   const bursts = p.mountainBursts;
   if (bursts) {
     for (let i=bursts.length-1;i>=0;i--) {
@@ -2263,12 +2314,8 @@ function draw() {
   // Keep the exact boundaries readable when many ultimates overlap.
   const denseSkills = crowded && (frame.cues?.length || 0) + (frame.walls?.length || 0) > 8;
   const plumActive = drawAfterimages(tick,ox,oy,scale,r,w,h);
-  for(const v of frame.walls||[]){
-    ctx.beginPath();
-    ctx.arc(ox+v.x*scale,oy+v.y*scale,72*scale,0,2*Math.PI);
-    ctx.strokeStyle=denseSkills ? '#ffd38059' : '#ffd380';
-    ctx.lineWidth=3;ctx.stroke();
-  }
+  for(const v of frame.walls||[])
+    drawRing(ox+v.x*scale,oy+v.y*scale,72*scale,denseSkills ? '#ffd38059' : '#ffd380');
   for(const cue of frame.cues||[]){
     ctx.save();
     const center=positions.get(cue.owner)||{x:ox+cue.x*scale,y:oy+cue.y*scale};
@@ -2374,10 +2421,24 @@ function draw() {
       ctx.restore();
     }
     const color = p.hp ? colors[p.mode] : '#8898ad';
-    if(anchors.has(p.id))skillFrame(skills.weight,anchors.get(p.id),x,y,6.75*r,.5,.5,0,1);
+    if(anchors.has(p.id)) {
+      drawRing(x,y,90*scale,denseSkills ? '#ffd38059' : '#ffd380');
+      skillFrame(skills.weight,anchors.get(p.id),x,y,6.75*r,.5,.5,0,1);
+    }
+    if(flankRings.has(p.id)) drawRing(x,y,r*1.22,'#ffadc5',2);
+    if(p.augment==='shaolin' && p.shield>0) drawRing(x,y,r*1.1);
+    const diamond = diamonds.get(p.id);
+    const flash = diamond>=41 && diamond<44 ? 3 : impact?.flash;
     const whirl = whirls.get(p.id);
     const flip = facingRight.get(p.id);
-    if (whirl!=null) skillFrame(skills.whirlBack,whirl,x,y,6*r,.5,.5,0,1,flip);
+    if (whirl!=null) {
+      skillFrame(skills.whirlBack,whirl,x,y,6*r,.5,.5,0,1,flip);
+      if (whirl<9) {
+        const sweep = bladeProgress(whirl/9), reach = (p.reach || 72)*scale;
+        drawBlade(attack,x,y,0,reach,sweep,crowded);
+        drawBlade(attack,x,y,Math.PI,reach,sweep,crowded);
+      }
+    }
     const veil = veils.get(p.id);
     if (veil!=null) skillFrame(skills.veilBack,veil,x,y,4.4*r,.5,.5,0,.95);
     ctx.save();
@@ -2392,7 +2453,7 @@ function draw() {
       ctx.scale((flip ? -1 : 1)*(pose?.sx ?? 1),pose?.sy ?? 1);
       ctx.translate(-x,-foot);
     }
-    if (!impact?.flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
+    if (!flash && (p.hidden??(p.mode === 'evade'))) ctx.globalAlpha = 0.45;
     const styles = appearances[p.augment];
     if (characters.naturalWidth) {
       const cut = attackPoses.get(p.id);
@@ -2403,19 +2464,16 @@ function draw() {
       const ratio = wall || markers ? 1 : canvas.width / w;
       const size = Math.round(r*2*ratio)/ratio;
       const left = Math.round((x-r)*ratio)/ratio, top = Math.round((y-r)*ratio)/ratio;
-      lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,impact?.flash,flip);
+      lighting.sprite(ctx, row, index, world.get(p.id),left,top,size,flash,flip);
       const cell=(p.hair ?? 0)*6+(impact?.pose ?? p.walkFrame ?? 0);
-      if(gathering.has(p.id))
-        skillFrame(skills.step,cell*53+gathering.get(p.id),left+size/2,top+size/2,size*3.75,.5,.5,0,1);
       if(guarding.has(p.id))
         skillFrame(skills.guarding,cell*4+guarding.get(p.id),left+size/2,top+size/2,size*2.25,.5,.5,0,1);
-      const diamond = diamonds.get(p.id);
       if (diamond!=null) {
         const diamondIndex = cell*72+diamond;
         skillFrame(skills.diamond,diamondIndex,left+size/2,top+size/2,size*66/32,.5,.5,0,ctx.globalAlpha);
       }
     } else {
-      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = impact?.flash === 1 ? '#8de5ff' : impact?.flash ? '#fff' : color; ctx.fill();
+      ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fillStyle = flash===3 ? '#ffdc53' : flash===1 ? '#8de5ff' : flash ? '#fff' : color; ctx.fill();
     }
     ctx.restore();
     if(eyes.has(p.id))skillFrame(skills.weight,eyes.get(p.id),x,y,6.75*r,.5,.5,0,1);
@@ -3241,7 +3299,7 @@ function connect() {
     if (socket !== ws) return;
     lastUpdate = Date.now();
     if (typeof event.data !== 'string') {
-      const state = decodeFrame(event.data, rules, info, nicknames, globalThis.battleFrame.hasMotion(socket.protocol), frameCache);
+      const state = decodeFrame(event.data, rules, info, nicknames, globalThis.battleFrame.hasMotion(socket.protocol), frameCache, socket.protocol!==globalThis.battleFrame.protocol);
       if (state.canReturn && state.result) {
         if (state.broadcast) update(state);
         else sound?.update(state);

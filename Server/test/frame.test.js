@@ -61,7 +61,7 @@ test('150-player frames preserve scent, compact effects, blink targets, walls, c
     {kind:'HU3',owner:636,start:95,x:444,y:333,cuts:[{id:0,x:500,y:222,target:649}]},
     {kind:'H14',owner:637,start:90},{kind:'S07Hit',owner:649,start:90}
   ];
-  const walls=[{x:510,y:310,until:159,owner:645},{x:520,y:311,until:158}];
+  const walls=[{x:510,y:310,until:179,owner:645},{x:520,y:311,until:178}];
   const feedback=[{kind:'hit',tick:99,owner:649,target:644,value:4,x:450,y:360}];
   const gauge={power:4,timer:18,flags:2,target:635};
   const camera={target:644,manual:true,board:{counts:{hwasan:0,shaolin:0,tang:150},leaders:[[649,1,'tang']]}};
@@ -80,9 +80,49 @@ test('150-player frames preserve scent, compact effects, blink targets, walls, c
   assert.deepEqual([copy.watching,copy.manual,copy.board,copy.kills,copy.stealthLeft],[644,true,camera.board,3,12]);
 });
 
+test('sword lines encode a point and up to five blades in six bytes, even off camera',()=>{
+  const self={id:1,mode:'attack',augment:'hwasan'};
+  const pack=cues=>encodeFrame({tick:60,alive:1,players:[self],hits:[],swings:[],cues},self,RULES);
+  const first={kind:'H03',x:2047,y:1023,angle:-180,guards:5,radius:145,start:57};
+  const cues=[first,{...first,angle:0,radius:0,guards:1,start:60},
+    {...first,angle:180,kind:'H06',radius:144,guards:0}];
+  assert.equal(pack(cues).byteLength-pack([]).byteLength,6*cues.length);
+  assert.deepEqual(decodeFrame(pack(cues),RULES,{},{}).cues,cues);
+  for(const bad of [{guards:6},{angle:181},{start:56},{x:2048},{radius:150},{radius:54}])
+    assert.throws(()=>pack([{...first,...bad}]),RangeError);
+});
+
+test('v2 and older clients keep the old wall, cue boundaries and following records',()=>{
+  const {frameHistory}=globalThis.battleFrame;
+  const self={id:99,mode:'attack',augment:'shaolin'};
+  const cues=[{kind:'H08',owner:99,start:99},{kind:'H06',angle:0,x:1,y:1,start:100,radius:144,guards:0},
+    {kind:'S09Eye',owner:99,start:63},{kind:'S07Hit',owner:99,start:99}];
+  const w={x:1152,y:817,owner:99,until:180};
+  for(const key of ['arena-studio-motion-v2','arena-studio-motion-v1','arena-health-v1']){
+    const motion=globalThis.battleFrame.hasMotion(key);
+    const packet=encodeFrame({tick:100,alive:1,players:[self],hits:[],swings:[],cues,walls:[w],
+      legacy:true,history:frameHistory(key),skillCasts:[1,2]},self,RULES,true,true,true,true,motion);
+    const view=decodeFrame(packet,RULES,{},{},motion,frameHistory(key),true);
+    assert.deepEqual(view.cues,[cues.at(-1)]);
+    assert.deepEqual(view.walls,[{x:1152,y:817,until:160,...(motion&&{owner:self.id})}]);
+    assert.deepEqual(view.skillCasts,[1,2]);
+  }
+});
+
+test('H14 reuses the private stealth byte for the remaining slash cooldown',()=>{
+  const state={tick:90,alive:1,players:[],hits:[],swings:[]};
+  for(const left of [0,1,80]){
+    const data=encodeFrame(state,{id:1,seq:1,whirlReady:90+left},RULES);
+    const result=decodeFrame(data,RULES,{cards:'H03 H06 H07 H10 H14'.split(' ')},{});
+    assert.equal(result.whirlLeft,left);
+    assert.equal(result.stealthLeft,0);
+    assert.equal(data.byteLength,left?21:19);
+  }
+});
+
 test('wall landing identifies only a visible caster on the new protocol without extra bytes',()=>{
   const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'attack',augment:'shaolin'}));
-  const coords={x:1440,y:900,until:159};
+  const coords={x:1440,y:900,until:179};
   for (const owner of [300,315,500]) for(const motion of [true,false]){
     const bytes=encodeFrame({tick:100,alive:16,players,swings:[],hits:[],walls:[{...coords,owner}]},
       players[0],RULES,true,true,true,true,motion);
@@ -159,6 +199,7 @@ test('a phone negotiates motion and reconnects on the legacy health protocol',as
   assert.equal(protocols[0],'arena-health-v1'); // an older server echoes the first proposal
   const {hasStudio,hasMotion}=globalThis.battleFrame;
   for(const [offer,expected,studio,motion] of [[protocols,protocol,true,true],
+    [[healthProtocol,'arena-studio-motion-v2'],'arena-studio-motion-v2',true,true],
     [[healthProtocol,'arena-studio-motion-v1'],'arena-studio-motion-v1',true,true],
     ['arena-studio-v1','arena-studio-v1',true,false],['arena-motion-v1','arena-motion-v1',false,true],
     [healthProtocol,healthProtocol,false,false],[protocols,protocol,true,true]]){
@@ -217,7 +258,7 @@ test('the server counts actual losses by tick before phone history clipping',()=
 test('rebound follows only the focus, then carries a fixed 11/10-bit impact point',()=>{
   const m=new Match();
   const monk=Object.assign(m.join(),{x:560,y:440,augment:'shaolin',mode:'guard',ready:999,
-    cards:'S02 S06 S08 S12 S13 SU1'.split(' ')});
+    cards:'S02 S06 S08 S10 S13 SU1'.split(' ')});
   const other=Object.assign(m.join(),{x:800,y:450,augment:'tang',ready:999});
   for(let age=0;age<=13;age++){
     m.step();
@@ -252,7 +293,7 @@ test('Shaolin cue bounds, shield levels and frozen poses round trip without othe
   const players=Array.from({length:16},(_,i)=>({id:300+i,mode:'guard',augment:'shaolin'}));
   const actor=players[15], owner=actor.id;
   const pack=cues=>encodeFrame({tick:100,alive:16,players,hits:[],swings:[],cues},actor,RULES);
-  const body=[{kind:'S09',owner,start:61},{kind:'S09Eye',owner,start:77},{kind:'S15Gather',owner,start:83},
+  const body=[{kind:'S09',owner,start:61},{kind:'S09Eye',owner,start:61},{kind:'H08',owner,start:85},
     ...[1,2,3,4].map(guards=>({kind:'S12',owner,guards,start:41}))];
   const point={x:2047,y:1023};
   const fixed=[{kind:'S13',start:78,...point},{kind:'S15',start:87,pose:17,right:true,...point},
@@ -277,7 +318,7 @@ test('a crowded phone shows nearby Shaolin effects and independent taunt targets
   for(const self of [focus,{watching:focus.id}]){
     const view=nearby(state,self);
     assert.equal(view.players.length,13);
-    assert.equal(view.cues.filter(c=>c.kind==='S13').length,65);
+    assert.equal(view.cues.filter(c=>c.kind==='S13').length,87);
     assert.deepEqual(view.cues.slice(-2).map(c=>c.kind),['S09Eye','S11']);
     assert.ok(!view.cues.some(c=>c.kind==='S09'));
   }
@@ -301,12 +342,12 @@ test('Hwasan cuts share the nine aim bits without growing any of 150 player rows
   }
 });
 
-test('double punches, quick fists and pulls fit the original 13 bytes even for 150 fighters',()=>{
+test('quick fists and pulls fit the original 13 bytes even for 150 fighters',()=>{
   const self={id:1,seq:0};
   const state={tick:42,alive:150,players:[],hits:[],swings:[]};
   const size=encodeFrame(state,self,RULES).byteLength;
   state.swings=Array.from({length:150},(_,i)=>({from:i+1,tick:41,thrust:true,x:850,y:505,
-    angle:-86.2,...(i%2 && {doublePunch:true}),width:i===1?409.5:108,reach:i===0?204.7:151.2,...(i%3 ? {pull:i%3===1?155:95} : {quick:true})}));
+    angle:-86.2,width:i===1?409.5:108,reach:i===0?204.7:151.2,...(i%3 ? {pull:i%3===1?155:95} : {quick:true})}));
   const bytes=encodeFrame(state,self,RULES);
   assert.equal(bytes.byteLength,size+150*13);
   assert.deepEqual(decodeFrame(bytes,RULES,{},{}).swings,state.swings);
@@ -443,7 +484,7 @@ test('Sword Veil and Whirlwind Sword use two bytes each plus four per parry at i
   assert.deepEqual(decodeFrame(encodeFrame({...full,cues:extended},self,RULES),RULES,{},{}).cues,extended);
 });
 
-test('Diamond Body uses two bytes and replaces guard with a single confirmed hit',()=>{
+test('Diamond Body uses two bytes and replaces guard with the latest confirmed hit',()=>{
   const m=new Match();
   const p=Object.assign(m.join(),{x:500,y:400,mode:'guard',augment:'shaolin',ready:999,
     cards:'S02 S06 S07 S11 S13 SU1'.split(' ')});
@@ -463,15 +504,16 @@ test('Diamond Body uses two bytes and replaces guard with a single confirmed hit
   check(guard);
   damage([null,p,10,'rock'],m.players);
   check(guard);
-  assert.equal(damage([q,p,10],m.players),1);
+  assert.equal(damage([q,p,10],m.players),0);
   const hit=[{kind:'S07Hit',owner:p.id,start:1}];
   check(hit);
   m.tick=p.now=2;
-  assert.equal(damage([q,p,10],m.players),6);
-  check(hit);
-  m.tick=21;
+  assert.equal(damage([q,p,10],m.players),0);
+  hit[0].start=2;
   check(hit);
   m.tick=22;
+  check(hit);
+  m.tick=23;
   check([]);
 });
 
@@ -524,22 +566,21 @@ test('all 13 visible whirlwinds survive the feedback cap, follow the camera and 
   const local=nearby(state,caster);
   const roundTrip=view=>decodeFrame(encodeFrame(view,caster,RULES),RULES,{},{}).cues;
   assert.equal(state.cues.length,14);
-  assert.equal(local.feedback.length,8);
+  assert.equal(local.feedback.filter(e=>e.owner===caster.id&&e.kind==='H14').length,4);
   assert.equal(local.cues.length,13);
   assert.deepEqual(roundTrip(local),local.players.map(p=>({kind:'H14',owner:p.id,start:1})).sort((a,b)=>a.owner-b.owner));
   assert.equal(encodeFrame(local,caster,RULES).byteLength-encodeFrame({...local,cues:[]},caster,RULES).byteLength,26);
   assert.deepEqual(roundTrip(nearby(state,{watching:caster.id})),local.cues);
   assert.deepEqual(roundTrip(nearby(state,{watching:m.players.at(-1).id})),[]);
   for(let i=0;i<6;i++)m.step();
-  caster.mode='attack'; // Stage an independent whirlwind at tick 8.
+  caster.mode='attack'; // A retry at tick 8 cannot bypass the cooldown.
   m.choose(caster,{type:'choose',mode:'evade',seq:caster.seq+1});
   m.step();
   const whirls=()=>m.snapshot().cues.filter(c=>c.kind==='H14');
-  assert.deepEqual(whirls().filter(c=>c.owner===caster.id),[{kind:'H14',owner:caster.id,start:8}]);
+  assert.deepEqual(whirls().filter(c=>c.owner===caster.id),[{kind:'H14',owner:caster.id,start:1}]);
   assert.equal(whirls().find(c=>c.owner===other.id).start,1);
   for(let i=0;i<13;i++)m.step();
-  assert.deepEqual(whirls(),[{kind:'H14',owner:caster.id,start:8}]);
-  for(let i=0;i<7;i++)m.step();
+  assert.equal(m.tick,21);
   assert.deepEqual(whirls(),[]);
 });
 
@@ -763,7 +804,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
         ...c,...(c.x!=null && spot(c)),...(c.angle!=null && {angle:round(c.angle,100)})
       })));
       assert.deepEqual(view.walls,local.walls.map(w=>({...spot(w),until:w.until,
-        ...(w.until-local.tick>=59 && local.players.some(p=>p.id===w.owner) && {owner:w.owner})})));
+        ...(w.until-local.tick>=79 && local.players.some(p=>p.id===w.owner) && {owner:w.owner})})));
       assert.deepEqual(view.images,local.images.map(({owner,...image})=>image));
       for (const c of view.cues) seen.add(c.kind);
       if (view.walls.length) seen.add('wall');
@@ -772,7 +813,7 @@ test('card ranges, shields, ultimates, walls and afterimages travel in the binar
       if (view.players.some(p=>p.hidden)) seen.add('hidden');
     }
   }
-  assert.deepEqual([...seen].sort(),['H07','H07Parry','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','S15Gather','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall','wallImpact']);
+  assert.deepEqual([...seen].sort(),['H03','H06','H07','H07Parry','H08','H12','H12Hit','H14','HU1','HU2','HU3','HU3Bloom','S07','S07Hit','S09','S09Eye','S11','S12','S13','S15','SU1','SU1Finish','SU2','TU1','TU2','TU3','TU3Burst','hidden','image','rebound','shield','wall','wallImpact']);
 });
 
 test('Plum Blink freezes each cut and landing even if the caster is omitted',()=>{
@@ -847,12 +888,12 @@ test('Plum Blink uses one cut per living target, keeps strike slots and adds no 
   }
 });
 
-test('walls retain 1..60 ticks alongside images, and a finishing cue can reach an observer outside the actor list',()=>{
+test('walls retain 1..80 ticks alongside images, and a finishing cue can reach an observer outside the actor list',()=>{
   const m=new Match();
   const a=m.join(),b=m.join();
   Object.assign(a,{x:220,y:300});
   Object.assign(b,{x:600,y:300});
-  const state={...m.snapshot(),tick:200,walls:[{x:RULES.width,y:RULES.height,until:260},{x:0,y:0,until:201}],
+  const state={...m.snapshot(),tick:200,walls:[{x:RULES.width,y:RULES.height,until:280},{x:0,y:0,until:201}],
     images:[{x:RULES.width,y:1,hair:3,walkFrame:5,right:true,until:211}],cues:[{kind:'SU1Finish',owner:b.id,start:197,x:600,y:300,angle:-180,target:0}]};
   const view=nearby(state,{watching:a.id});
   assert.deepEqual(view.players.map(p=>p.id),[a.id]);

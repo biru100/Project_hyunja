@@ -41,14 +41,14 @@ test('SU1 rejects non-attack stances without spending the cast',()=>{
   }
 });
 
-test('SU2 restores 8 immediately and 4 every second independent of the passive heal timer',()=>{
+test('SU2 restores 40 immediately and 10 every second independent of the passive heal timer',()=>{
   const [m,p]=fight('SU2');
   Object.assign(p,{hp:100,regenTicks:19});
   assert.equal(ultimate(p,m.tick,m.players),'applied');
   for(let age=0;age<=100;age++){
     p.lastCombat=m.tick;
     m.step();
-    assert.equal(p.hp,108+4*Math.min(4,Math.floor(age/20)));
+    assert.equal(p.hp,140+10*Math.min(4,Math.floor(age/20)));
     assert.equal(m.cues.some(c=>c.kind==='SU2'),age<80);
   }
 });

@@ -4,8 +4,8 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
   const skills = new Set(['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3']);
   // Card activations, marks and poison stacks can also carry positive values.
   // Only damage outcomes belong in the attacker's confirmation channel.
-  const damageKinds = new Set(['hit','H01','H03','H04','H09','H10','H13','H14',
-    'HU1','HU2','HU3','S04','S05','S11','SU1','poison','T04','T05','TU3']);
+  const damageKinds = new Set(['hit','H01','H03','H04','H06','H09','H10','H13','H14',
+    'HU1','HU2','HU3','S04','S11','SU1','poison','T04','T05','TU3']);
   const last = new Map();
   let previous, lastHit = 0;
 
@@ -156,7 +156,6 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
 
     // Keep the public mix bounded. One confirmation per phone update even if
     // an area attack, echo or poison chain damages several fighters at once.
-    let extraPunch = false;
     for (const f of frame.feedback ?? []) {
       if (!fresh(f.tick) || !audible(f.owner)) continue;
       if (f.kind==='S13') events.add('roar');
@@ -167,10 +166,6 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
       else if (f.kind === 'T07' || f.kind === 'T13' || f.kind === 'T15') events.add('poison');
       else if (['heal','S10','T12','SU2'].includes(f.kind) && f.value > 0) events.add('heal');
       else if (damageKinds.has(f.kind) && f.value > 0 && f.target > 0 && f.target !== f.owner) {
-        if (f.kind === 'S05' && !crowded) {
-          events.add('fist');
-          extraPunch = true;
-        }
         if (f.kind==='T04') events.add('rupture');
         if (f.kind==='S04' || f.kind==='S11') events.add('crush');
         if (wall) continue;
@@ -251,8 +246,8 @@ globalThis.createSfxEvents = function createSfxEvents(play) {
       attacks.sort((a,b) => (last.get(a) ?? -1) - (last.get(b) ?? -1));
       if (attacks.length && emit(attacks[0], crowded ? 6 : 4, 'attack')) last.set(attacks[0], tick);
     } else {
-      // Only confirmed H02 cuts and S05 punches bypass the normal gap.
-      emit('sword', followUp ? 0 : 4); emit('fist', extraPunch ? 0 : 4); emit('poison', 5);
+      // Only confirmed H02 cuts bypass the normal gap.
+      emit('sword', followUp ? 0 : 4); emit('fist', 4); emit('poison', 5);
     }
     for (const key of ['stealth','roar','whirl','dodge','dash','step']) {
       if (emit(key, grouped ? 10 : 6, grouped ? 'move' : key)) break;

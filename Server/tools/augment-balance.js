@@ -9,7 +9,7 @@ const sects=RULES.augments.map(s=>s.id);
 const rounds=120, capacity=150;
 // These signals represent damage dealt or HP restored. Other cards use shared
 // feedback or passive effects, so their absence cannot be counted as a miss.
-const tracked=new Set(['H13','HU2','S05','S10','SU2']);
+const tracked=new Set(['H03','H06','H13','H14','HU2','S04','S10','SU2','T12']);
 assert.equal(RULES.capacity,capacity);
 assert.equal(RULES.tickMs,50);
 const pool=Object.fromEntries(sects.map(augment=>[augment,Array.from({length:6},

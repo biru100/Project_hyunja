@@ -32,11 +32,11 @@ test('S04 keeps the first mark after a miss, but not the opening width or a chan
     }
     until(m,mode==='attack'?25:30);
     assert.equal(p.punchSize.w,36);
-    assert.equal(p.dealt,27);
+    assert.equal(p.dealt,33);
     assert.equal(p.marks.has(q),mode==='attack');
     until(m,m.tick+20);
-    assert.equal(p.dealt,mode==='attack'?62:54);
-    assert.ok(!p.marks.has(q));
+    assert.equal(p.dealt,mode==='attack'?68:60);
+    assert.equal(p.marks.has(q),mode==='attack');
   }
 });
 
@@ -56,30 +56,24 @@ test('S09 charges six extra once per taunt on real HP loss, never on counter coo
   assert.equal(hit(b),15);
 });
 
-test('S15 waits up to 20 ticks for an enemy within 2.4 units, then uses the normal windup',()=>{
-  for(const enters of [true,false]){
-    const [m,p,q]=setup('evade',87);
-    q.extra.push([q,p,36]);
-    m.step();
-    const start=m.tick+(enters?6:20);
-    until(m,start-1);
-    assert.equal(p.counter,18);
-    assert.ok(!p.rebound);
-    if(enters)q.x=p.x+2.4*36;
-    m.step();
-    assert.equal(p.rebound.start,start);
-    assert.equal(p.counter,0);
-    assert.equal(p.counterReady,start+40);
-    const before=q.x;
-    until(m,start+4);
-    assert.equal(q.x,before);
-    m.step();
-    assert.equal(q.x>before,enters);
-    assert.ok(p.actionMask&1);
-  }
+test('S15 refreshes a 12-point shield for 40 ticks without charging a counter',()=>{
+  const [m,p,q]=setup('evade',87);
+  q.extra.push([q,p,20]);
+  m.step();
+  assert.deepEqual([p.hp,p.shield,p.counter],[292,0,0]);
+  const change=mode=>assert.equal(m.choose(p,{type:'choose',mode,seq:p.seq+1}),'applied');
+  change('attack');until(m,21);change('evade');m.step();
+  assert.equal(p.shield,12);
+  until(m,41);change('attack');until(m,61);change('evade');m.step();
+  assert.deepEqual([p.shield,p.shieldEnd],[12,102]);
+  until(m,101);
+  assert.equal(p.shield,12);
+  m.step();
+  assert.equal(p.shield,0);
+  assert.ok(!p.rebound);
 });
 
-test('H08 breaks only the flanked enemy’s pursuit for eight ticks after reaching the goal',()=>{
+test('H08 breaks only the flanked enemy’s pursuit for sixteen ticks after reaching the goal',()=>{
   const [m,p,q,other]=setup('guard',36,-120);
   Object.assign(p,{augment:'hwasan',cards:'H02 H04 H08 H10 H15 HU2'.split(' '),target:q});
   other.target=q.target=p;
@@ -90,7 +84,7 @@ test('H08 breaks only the flanked enemy’s pursuit for eight ticks after reachi
   assert.notEqual(q.target,p);
   assert.equal(other.target,p);
   other.hidden=40; // Leave only the original target available for reacquisition.
-  until(m,15);
+  until(m,23);
   assert.equal(q.target,null);
   m.step();
   assert.equal(q.target,p);

@@ -22,7 +22,7 @@ test('three sects, 54 unique effects, all 2187 valid builds',()=>{
   }
 });
 
-test('all previews are distinct looping WebP files, with both opening effects in the catalogue',()=>{
+test('all previews are distinct looping WebP files, with separate text for persistent first-round effects',()=>{
   const clips=new Set();
   for(const card of cards){
     const bytes=readFileSync(new URL('../public/previews/'+card.id+'.webp',import.meta.url));
@@ -31,7 +31,8 @@ test('all previews are distinct looping WebP files, with both opening effects in
     assert.ok(anim>0 && bytes.readUInt16LE(anim+12)===0,card.id);
     assert.ok(bytes.indexOf('ANMF')!==bytes.lastIndexOf('ANMF'),card.id);
     clips.add(bytes.toString('base64'));
-    assert.equal(Boolean(card.opening),card.round===1);
+    // H03 has a single effect on entering attack, with no passive contact damage.
+    assert.equal(Boolean(card.opening),card.round===1 && card.id!=='H03');
     const option=choices({augment:card.sect,cards:[]},card.round).find(c=>c.id===card.id);
     assert.equal(option.opening,card.opening);
     assert.equal(option.effect,card.effect);

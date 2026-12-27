@@ -17,14 +17,14 @@ const width = 184, height = 140;
 const scenes = {
   H01: ['관통 돌진', 12, '처치 시 재돌진'],
   H02: ['첫 검격 3연타', 16, '연속 타격 가속'],
-  H03: ['첫 검격 확산', 12, '스쳐도 피해'],
+  H03: ['공격 전환', 6, '여럿이면 7갈래'],
   H04: ['첫 검격', 11, '다음 검격 강화'],
-  H05: ['명중', 8, '회전 속도 +40%'],
-  H06: ['긴 사거리', 8, '사거리 +20%'],
+  H05: ['검격 적중', 8, '최대 5중첩'],
+  H06: ['사거리 2.4', 24, '네 번째에 검기'],
   H07: ['수비 전환', 9, '최대 3회 차단'],
   H08: ['방향 반전', 10, '등 뒤로 이동'],
   H09: ['피격 시 축적', 26, '검격 강화'],
-  H10: ['수비 발동', 26, '추가 피해 +3'],
+  H10: ['수비 발동', 26, '추가 피해 +8'],
   H11: ['수비 발동', 9, '8초 → 6초'],
   H12: ['수비 발동', 7, '보호막 +8'],
   H13: ['회피로 시작', 14, '복귀 후 베기'],
@@ -33,23 +33,23 @@ const scenes = {
   HU1: ['직선 돌파', 14, '적 모으기'],
   HU2: ['한 명 집중', 9, '최대 6연타'],
   HU3: ['피해 무시', 7, '최대 4명 베기'],
-  S01: ['즉시 발동', 7, '밀고 따라가기'],
+  S01: ['즉시 발동', 7, '이동 속도 +20%'],
   S02: ['첫 주먹 폭 2배', 11, '근접 시 더 멀리'],
   S03: ['긴 첫 주먹', 10, '먼 적 끌어오기'],
   S04: ['첫 주먹 명중', 28, '추가 피해 +8'],
-  S05: ['첫 주먹 명중', 13, '한 번 더 타격'],
+  S05: ['첫 주먹 명중', 13, '공격 속도 +20%'],
   S06: ['연속 명중', 24, '주먹 폭 증가'],
-  S07: ['첫 피해 −90%', 12, '반격 충전'],
+  S07: ['1초간 최대 90 차단', 12, '반격 충전'],
   S08: ['수비 전환', 11, '0.25초 뒤 반격'],
   S09: ['밀림 차단', 8, '최대 3명 도발'],
   S10: ['수비 중 피격', 30, '체력 회복'],
   S11: ['반격으로 밀기', 14, '벽 충돌 피해'],
-  S12: ['여럿 반격', 14, '한 명당 보호막 5'],
+  S12: ['여럿 반격', 14, '보호막 8 + 1명당 4'],
   S13: ['회피 전환', 6, '주변 밀어내기'],
   S14: ['뒤로 돌진', 6, '길 옆으로 밀기'],
-  S15: ['회피 중 피격', 11, '반격 충전'],
+  S15: ['회피 전환', 6, '보호막 12'],
   SU1: ['필살기', 9, '3초간 연속 펀치'],
-  SU2: ['즉시 체력 +8', 26, '4초간 매초 +4'],
+  SU2: ['즉시 체력 +40', 26, '4초간 매초 +10'],
   SU3: ['돌벽에 가두기', 14, '공격은 통과'],
   T01: ['첫 독 2겹', 14, '한 명 맞히면 가속'],
   T02: ['넓은 첫 살포', 17, '둘 이상이면 유지'],
@@ -61,11 +61,11 @@ const scenes = {
   T08: ['근접 피격', 10, '공격자 중독'],
   T09: ['중독된 적', 10, '받는 피해 감소'],
   T10: ['독 지속 시간', 9, '1.5초 → 2.2초'],
-  T11: ['주변 중독자', 9, '한 명당 추격 +6%'],
+  T11: ['주변 중독자', 9, '첫 추격 보너스 +12%'],
   T12: ['독 폭발', 8, '체력 +3'],
   T13: ['독 뿌리기', 7, '은신 후 이탈'],
   T14: ['은신', 8, '피해 무시'],
-  T15: ['은신 중 독 유지', 26, '끝날 때 살포'],
+  T15: ['은신 중 독 유지', 26, '끝나면 독 2겹'],
   TU1: ['제자리 고정', 8, '끌어당겨 중독'],
   TU2: ['독 살포', 8, '반경 2배'],
   TU3: ['광역 공격', 18, '처형 후 은신'],
@@ -204,24 +204,25 @@ function replay(card) {
     switch(id){
       case 'H01':demonstrated ||= p.kills===1 && p.x>860;break;
       case 'H02':demonstrated ||= p.speedStacks>=3;break;
-      case 'H05':demonstrated ||= p.swift>match.tick;break;
-      case 'H06':demonstrated ||= p.blades.some(b=>b.reach>72);break;
+      case 'H05':demonstrated ||= p.swiftStacks===5;break;
+      case 'H06':demonstrated ||= events.has('H06') && p.blades.some(b=>b.reach>72);break;
       case 'H07':demonstrated ||= p.parry>match.tick && p.blocks===0;break;
       case 'H11':demonstrated ||= p.guardReady===125;break;
       case 'H12':demonstrated ||= p.shield===8;break;
       case 'HU1':demonstrated ||= match.hits.length===2 && q.x===match.players[2].x;break;
       case 'HU2':demonstrated ||= match.hits.length===6;break;
       case 'HU3':demonstrated ||= match.hits.length===4;break;
+      case 'S05':demonstrated ||= p.chainEnd>match.tick;break;
       case 'S06':demonstrated ||= p.combo>=2;break;
       case 'S08':demonstrated ||= events.has('counter') && q.x>790;break;
       case 'S12':demonstrated ||= p.shield>=10;break;
-      case 'S15':demonstrated ||= p.gold>match.tick && p.counter>0;break;
+      case 'S15':demonstrated ||= p.shield===12 && p.counter===0;break;
       case 'SU3':demonstrated ||= match.walls.length && match.hits.some(h=>h.from===3 && h.to===1);break;
       case 'T01':demonstrated ||= p.poison.get(q)?.count===2 && p.ready-p.sprayed===10;break;
       case 'T02':demonstrated ||= p.wide && p.sprayed>6 && p.sprayRadius>100;break;
       case 'T03':demonstrated ||= p.target===match.players[2] && p.x-p.beforeX>5;break;
       case 'T10':demonstrated ||= p.poison.get(q)?.until===match.tick+44;break;
-      case 'T15':demonstrated ||= events.has('T15') && p.poison.get(q)?.count===2;break;
+      case 'T15':demonstrated ||= events.has('T15') && p.poison.get(q)?.count===3;break;
       case 'T11':demonstrated ||= p.x-p.beforeX>5 && p.poison.has(q);break;
       case 'TU1':demonstrated ||= p.pull>match.tick && p.poison.size>=2;break;
       case 'TU2':demonstrated ||= p.sprayRadius>170 && p.poison.size>=2;break;

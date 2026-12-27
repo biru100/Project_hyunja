@@ -57,7 +57,8 @@ try {
   await expectTitle(a,'회풍검');
   await a.locator('[data-mode="guard"]').tap(); // Guard still cooling down.
   await a.locator('[data-mode="evade"]').tap();
-  await expectTitle(a,'회풍검'); // Two switches take longer than the 1.1 s title.
+  await a.waitForFunction(()=>frame.players.find(p=>p.id===frame.selfId)?.mode==='evade');
+  assert.ok(await title(a).isHidden()); // The slash is still on its four-second cooldown.
   await a.screenshot({path:'../Logs/skill-title/chain.png'});
   await a.reload();
   await a.waitForFunction(()=>frame?.phase==='battle' && skillNames.length===3);
@@ -81,7 +82,7 @@ try {
         duration:el.getAnimations()[0]?.effect.getTiming().duration};
     });
     assert.equal(box.text,'이십사수매화검법');
-    assert.equal(box.style,'rgb(255, 211, 128)');
+    assert.equal(box.style,'rgb(255, 220, 131)');
     assert.equal(box.duration,1100);
     assert.ok(box.top>55 && box.bottom<box.height/2 && box.fits,JSON.stringify(box));
     await a.screenshot({path:'../Logs/skill-title/ultimate-'+width+'.png'});

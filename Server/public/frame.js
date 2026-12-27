@@ -23,9 +23,9 @@ const headerBytes = 19, playerBytes = 16, hitBytes = 13, swingBytes = 13, cueByt
 const cueKinds = ['HU1','HU2','HU3','SU1','SU2','SU3','TU1','TU2','TU3','SU1Finish','TU3Burst','rebound'];
 const reboundCode = cueKinds.indexOf('rebound'), reboundImpact = 5;
 // Body effects share S07's row format. Ages below 32 remain reserved for S07/S07Hit.
-// In 0x60, 32..71 = anchor, 72..95 = eye and 96..113 = gathering shards.
+// In 0x60, 32..71 = anchor, 72..111 = eye and 112..127 = flank.
 // Both tags reserve 128..255 for two shield levels each (six age bits).
-const monkBody = {S09:[32,40],S09Eye:[72,24],S15Gather:[96,18],S12:[128,60]};
+const bodyCues = {S09:[32,40],S09Eye:[72,40],H08:[112,16],S12:[128,60]};
 const feedbackBytes = 9, gaugeBytes = 4;
 const frameFeedbackKinds = [
   ...['H','S','T'].flatMap(sect => [
@@ -40,7 +40,7 @@ const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]))
 // WebSockets are ordered. A skipped broadcast never enters this codec, and a
 // reconnect gets a new history. Keep rows by ID even when they leave the camera.
 function frameHistory(key) {
-  return key === protocol ? {rows:new Map(), hazards:[]} : null;
+  return key === protocol || key === motionV2 ? {rows:new Map(), hazards:[]} : null;
 }
 
 // Warning geometry is immutable for an event ID. Double precision keeps both
@@ -195,8 +195,12 @@ function unpackRows(view, start, count, history) {
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera, history, targets, hazards}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
-  const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
+function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera, history, targets, hazards, legacy=false}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
+  // Stealth and Whirlwind are mutually exclusive. Reuse the same private byte.
+  const evadeLeft = Math.max(0, (self.stealthReady ?? self.whirlReady ?? 0) - tick);
+  // Already open clients cannot skip an unfamiliar variable-length record.
+  if(legacy)cues=cues.filter(c=>c.kind!=='H03'&&c.kind!=='H06'&&c.kind!=='H08'&&
+    !(c.kind==='S09Eye'&&tick-c.start>=24));
   // Up to 16 fighters, preserve every bit of the old format. In larger views
   // a 4-bit row of 15 escapes to one byte read from the end of the frame.
   // This keeps player rows fixed-width and costs nothing without high references.
@@ -211,11 +215,12 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     }
     return rowsById.get(id) ?? -1;
   }
-  const landing = w => withMotion && w.until-tick>=59 && w.owner;
+  const landing = w => withMotion && w.until-tick>=79 && w.owner;
   let extraRows = 0, cueSize = 0;
   for (const c of cues) {
-    if (c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13') cueSize += 5;
-    else if (monkBody[c.kind] || c.kind==='rebound' || c.kind==='H07' || c.kind==='H07Parry' ||
+    if (c.kind==='H03'||c.kind==='H06') cueSize += 6;
+    else if (c.kind==='S15'||c.kind==='S11'||c.kind==='wallImpact'||c.kind==='S13') cueSize += 5;
+    else if (bodyCues[c.kind] || c.kind==='rebound' || c.kind==='H07' || c.kind==='H07Parry' ||
         c.kind==='H12' || c.kind==='H12Hit' || c.kind==='H14' || c.kind==='S07' || c.kind==='S07Hit') {
       if (expanded && rowOf(c.owner)>=15) extraRows++;
       cueSize += c.kind==='H12Hit' ? 3 : c.kind==='H07Parry' ? 4 :
@@ -246,7 +251,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   const boardBytes=board ? 4 + entries*3 + Math.ceil(entries/4) : 0;
   // Keep the kills and stealth bytes before the optional feedback extension.
   const extension = feedback.length * feedbackBytes + (gauge ? gaugeBytes : 0);
-  const personalBytes = stealthLeft || extension ? 2 : self.kills ? 1 : 0;
+  const personalBytes = evadeLeft || extension ? 2 : self.kills ? 1 : 0;
   const modeLeft = Math.max(0, (self.modeReady ?? 0) - tick);
   if (modeLeft > 31 || hits.length >= 1024 || players.length > 255) throw new RangeError('Phone frame count overflow');
   let mountainRows = 0;
@@ -372,19 +377,33 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
       throw new RangeError('Swing reach or pull overflow');
     view.setUint16(at + 9, reach | pull << 11);
     // The top two width bits belong to this release, independent of the owner's current stacks.
-    // Punches use bits 12 and 13 for S05 and S01 (width <= 108). Blades retain all 14 width bits.
+    // Punches reserve bit 12 and use bit 13 for S01 (width <= 108). Blades retain all 14 width bits.
     const width = tenths(s.width);
     if (s.thrust && width > 4095) throw new RangeError('Punch width overflow');
-    view.setUint16(at + 11, width | (s.thrust && s.doublePunch ? 0x1000 : 0) | (s.thrust && s.quick ? 0x2000 : 0) | s.force << 14);
+    view.setUint16(at + 11, width | (s.thrust && s.quick ? 0x2000 : 0) | s.force << 14);
     at += swingBytes;
   }
   for (const c of cues) {
-    if(monkBody[c.kind]){
+    if(c.kind==='H03'||c.kind==='H06'){
+      // Code 12: 11 X, 10 Y, 9 degrees, 2 age. Last byte: fixed 4-unit
+      // ray (0), or 1..5 converging blades in 30 five-pixel length steps.
+      const {x,y,angle,radius,guards}=c, age=tick-c.start;
+      if(![x,y,angle,radius,guards,age].every(Number.isInteger)||
+        x<0||x>2047||y<0||y>1023||angle< -180||angle>180||age<0||age>3||
+        (c.kind==='H03' ? guards<1||guards>5||radius<0||radius>145||radius%5 : guards!==0||radius!==144))
+        throw new RangeError('Invalid sword line');
+      view.setUint8(at++,12);
+      view.setUint32(at,x<<21 | y<<11 | (angle+180)<<2 | age);
+      at+=4;
+      view.setUint8(at++,guards?1+(guards-1)*30+radius/5:0);
+      continue;
+    }
+    if(bodyCues[c.kind]){
       const row=compactRow(c.owner), age=tick-c.start;
-      const [base,limit]=monkBody[c.kind];
+      const [base,limit]=bodyCues[c.kind];
       const level=c.kind==='S12'?c.guards-1:0;
       if(row<0||!Number.isInteger(age)||age<0||age>=limit||
-        !Number.isInteger(level)||level<0||level>3)throw new RangeError('Invalid Shaolin effect');
+        !Number.isInteger(level)||level<0||level>3)throw new RangeError('Invalid body effect');
       view.setUint8(at++,0x60 | (level>>1)<<4 | row);
       view.setUint8(at++,base+(level&1)*64+age);
       continue;
@@ -490,14 +509,22 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     at += cueBytes;
   }
   // The first two ticks of SU3 identify the teleporting actor, even in a pile.
-  // Motion: 6 lifetime, 1 landing, 4 visible index, 11 X, 10 Y. Otherwise
-  // keep the original 13-bit coordinates. The arena is 1440 by 900.
+  // 7 lifetime, 4 visible index, 11 X and 10 Y. Codes 81/82 carry a
+  // visible owner on landing (79/80 ticks left), avoiding an extra flag byte.
   for (const w of walls) {
     const x=Math.round(w.x), y=Math.round(w.y), left=w.until-tick;
     const owner=landing(w) ? compactRow(w.owner) : -1;
-    if (owner>=0 && (x<0 || x>2047 || y<0 || y>1023)) throw new RangeError('Invalid wall landing');
-    const spot=owner<0 ? x<<13 | y : 1<<25 | owner<<21 | x<<10 | y;
-    view.setUint32(at, left<<26 | spot);
+    if(!(x>=0&&x<=2047&&y>=0&&y<=1023&&Number.isInteger(left)&&left>=1&&left<=80))
+      throw new RangeError('Invalid wall');
+    if(legacy){
+      const spot=owner<0 ? x<<13 | y : 1<<25 | owner<<21 | x<<10 | y;
+      // Keep the landing and fade in sync on the original 60-tick sheet.
+      view.setUint32(at,(left>=79?left-20:Math.min(left,58))<<26 | spot);
+      at+=spotBytes;
+      continue;
+    }
+    const time=owner<0?left:left+2;
+    view.setUint32(at,time<<25 | Math.max(0,owner)<<21 | x<<10 | y);
     at += spotBytes;
   }
   for (const image of images) {
@@ -554,7 +581,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   }
   // Only the owner sees this counter. One optional byte covers all 149 opponents.
   if (personalBytes) view.setUint8(at++, self.kills ?? 0);
-  if (personalBytes === 2) view.setUint8(at++, stealthLeft);
+  if (personalBytes === 2) view.setUint8(at++, evadeLeft);
   if (gauge) {
     // 5 bits of power, 6 bits of time, 5 flags, and the full target ID.
     view.setUint16(at, gauge.power | gauge.timer << 5 | gauge.flags << 11);
@@ -579,7 +606,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
 }
 
 // Rebuilds the full state from a frame and the latest info and names messages.
-function decodeFrame(data, rules, info, names, withMotion = rules.augments.length <= 3, history) {
+function decodeFrame(data, rules, info, names, withMotion = rules.augments.length <= 3, history, legacy=false) {
   // The browser delivers an ArrayBuffer, Node a Buffer that views a larger one.
   let view = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
   const tick = view.getUint32(0), self = view.getUint16(5);
@@ -670,13 +697,20 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     swings.push({...(width >> 14 && {force:width >> 14}), ...(x & 0x8000 ? {thrust:true} : {}), from:view.getUint16(at), tick:tick + view.getInt8(at + 2),
       ...(y & 0x8000 ? {strong:true} : {}), ...(y & 0x4000 ? {followUp:true} : {}),
       x:x & 0x7fff, y:y & 0x3fff, angle:view.getInt16(at + 7) / 100,
-      ...(x & 0x8000 && width & 0x1000 && {doublePunch:true}),
       ...(pull && {pull}), ...(x & 0x8000 && width & 0x2000 && {quick:true}),
       ...(reach && {reach:reach / 10, width:(width & (x & 0x8000 ? 0xfff : 0x3fff)) / 10})});
   }
   const cues = [], walls = [], images = [];
   for (let i = cueCount; i > 0; i--) {
     const code = view.getUint8(at);
+    if(code===12){
+      const bits=view.getUint32(at+1), bundle=view.getUint8(at+5)-1;
+      cues.push({kind:bundle<0?'H06':'H03',start:tick-(bits&3),
+        x:bits>>>21,y:bits>>11&1023,angle:(bits>>2&511)-180,
+        guards:bundle<0?0:1+Math.floor(bundle/30),radius:bundle<0?144:bundle%30*5});
+      at+=6;
+      continue;
+    }
     if(code>=13&&code<=15){
       const bits=view.getUint32(at+1), variant=bits>>>26;
       const point={x:bits>>10&2047,y:bits&1023,start:tick-(bits>>21&31)};
@@ -732,8 +766,9 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
       if(code>=0x60 && age>=128){
         cues.push({kind:'S12',owner,guards:1+((code>>4&1)*2)+(age>>6&1),start:tick-(age&63)});
       }else if(code>=0x60 && age>=32){
-        const kind=age<72?'S09':age<96?'S09Eye':'S15Gather';
-        cues.push({kind,owner,start:tick-age+monkBody[kind][0]});
+        if(legacy&&age>=96){at+=2;continue;} // Retired S15 charge.
+        const kind=age<72?'S09':age<112?'S09Eye':'H08';
+        cues.push({kind,owner,start:tick-age+bodyCues[kind][0]});
       }else{
         const kind = code < 0x60 ? 'H14' : code < 0x70 ? 'S07' : 'S07Hit';
         cues.push({kind,owner,start:tick-age});
@@ -757,10 +792,16 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
   }
   for (let count = view.getUint8(17); count > 0; count--, at += spotBytes) {
     const packed = view.getUint32(at);
-    const until=tick + (packed >>> 26);
-    if (withMotion && (packed & 1<<25))
-      walls.push({x:packed >>> 10 & 2047, y:packed & 1023, until, owner:players[readRow(packed >>> 21 & 15)].id});
-    else walls.push({x:packed >>> 13 & 8191, y:packed & 8191, until});
+    if(legacy){
+      const until=tick+(packed>>>26);
+      walls.push(withMotion&&(packed&1<<25)
+        ? {x:packed>>>10&2047,y:packed&1023,until,owner:players[readRow(packed>>>21&15)].id}
+        : {x:packed>>>13&8191,y:packed&8191,until});
+      continue;
+    }
+    const time=packed>>>25, landing=time>80;
+    walls.push({x:packed>>>10&2047,y:packed&1023,until:tick+time-(landing?2:0),
+      ...(landing&&{owner:players[readRow(packed>>>21&15)].id})});
   }
   for (let i = 0; i < imageCount; i++, at += spotBytes) {
     const bits = view.getUint32(at);
@@ -806,7 +847,8 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     }
   }
   const kills = at < end ? view.getUint8(at++) : 0;
-  const stealthLeft = at < end ? view.getUint8(at++) : 0;
+  const evadeLeft = at < end ? view.getUint8(at++) : 0;
+  const whirl=info.cards?.[4]==='H14';
   // A 4-byte gauge precedes the 9-byte rows. The remainder gives its presence without a count byte.
   let gauge;
   if ((end - at) % feedbackBytes === gaugeBytes) {
@@ -820,14 +862,14 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
     feedback.push({tick:tick - (packed >> 9 & 1), kind:frameFeedbackKinds[packed >> 10], value:packed & 511,
       owner:view.getUint16(at), target:view.getUint16(at + 2), x:xy >> 4, y:(xy & 15) << 8 | view.getUint8(at + 8)});
   }
-  return {...info, ...camera, type:'state', kills, stealthLeft, modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, ranking, targetNames:info.targets?.map(id => names[id]),
+  return {...info, ...camera, type:'state', kills, stealthLeft:whirl?0:evadeLeft, ...(whirl&&{whirlLeft:evadeLeft}), modeLeft:(hitFlags >> 10) & 31, feedback, gauge, skillCasts, ranking, targetNames:info.targets?.map(id => names[id]),
     tick, alive:view.getUint8(4), players, hits, swings, cues, walls, images};
 }
 
 // Older servers echo the first offer. Camera and motion also shipped independently.
-const protocol = 'arena-studio-motion-v2', motionV1 = 'arena-studio-motion-v1', healthProtocol = 'arena-health-v1';
-const hasViewport = key => key === protocol || key === motionV1;
+const protocol = 'arena-studio-motion-v3', motionV2 = 'arena-studio-motion-v2', motionV1 = 'arena-studio-motion-v1', healthProtocol = 'arena-health-v1';
+const hasViewport = key => key === protocol || key === motionV2 || key === motionV1;
 const hasStudio = key => hasViewport(key) || key === 'arena-studio-v1';
 const hasMotion = key => hasViewport(key) || key === 'arena-motion-v1';
 globalThis.battleFrame = {encodeFrame, decodeFrame, frameHistory, protocol, healthProtocol,
-  hasViewport, hasStudio, hasMotion, protocols:[healthProtocol,motionV1,protocol]};
+  hasViewport, hasStudio, hasMotion, protocols:[healthProtocol,motionV1,motionV2,protocol]};

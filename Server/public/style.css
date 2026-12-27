@@ -119,9 +119,15 @@ button small { display:block; font-size:12px; font-weight:600; opacity:.8; margi
 #choices .preview { display:grid; place-items:center; aspect-ratio:184/140; font-size:12px;
   background:#0b1a2e; color:var(--dim); overflow:hidden; border-radius:7px }
 #choices img { display:block; width:100%; height:100%; pointer-events:none }
-/* Hide outdated poison captions in the bottom 28 pixels of the original clips. */
-#choices :is([data-choice=T04],[data-choice=T05],[data-choice=T06]) .preview { aspect-ratio:184/112 }
-#choices :is([data-choice=T04],[data-choice=T05],[data-choice=T06]) img { min-height:0; object-fit:cover; object-position:top }
+/* Hide just the obsolete 28-pixel captions from the original clips. */
+#choices :is(
+  [data-choice=H03],[data-choice=H05],[data-choice=H10],
+  [data-choice=S01],[data-choice=S05],[data-choice=S07],[data-choice=S12],[data-choice=S15],[data-choice=SU2],
+  [data-choice=T04],[data-choice=T05],[data-choice=T06],[data-choice=T11]
+) .preview {
+  aspect-ratio:184/112;
+  & img { min-height:0; object-fit:cover; object-position:top }
+}
 #choices button small { color:var(--ink); font-size:13px; line-height:1.35; font-weight:500;
   margin-top:3px; opacity:1; word-break:keep-all; overflow-wrap:anywhere }
 #choices button:enabled:is(:hover,:focus-visible) { border-color:var(--amber) }

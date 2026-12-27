@@ -80,7 +80,8 @@ try {
         assert.equal(await page.locator('#cards img').count(),1);
         const text=await detail.locator('p').textContent();
         assert.ok(text.includes(card.effect));
-        if(card.round===1)assert.ok(text.includes(card.opening));
+        if(card.opening)assert.ok(text.includes(card.opening));
+        if(card.id==='H03')assert.ok(!text.includes('지속 효과'));
         assert.ok(await detail.evaluate(d=>d.scrollWidth<=d.clientWidth));
         if(i+1<count){
           await heading.click();
