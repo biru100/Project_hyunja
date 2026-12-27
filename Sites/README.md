@@ -2,6 +2,14 @@
 
 [공개 주소](https://hyunja-arena.gywkd77.chatgpt.site) · [인터넷 경기 운영](../Server/README.md#고정-qr로-인터넷-경기-열기)
 
+## 개인 방장용 서버
+
+홈페이지에서 **내 PC로 방 열기 → 방장용 서버 다운로드**를 선택한다. Windows 10·11 x64 PC에서 `HyunjaHost.exe`를 실행하면 첫 실행 시 공식 Node.js와 Cloudflare 실행 파일을 받아 SHA-256을 검증한다. 캐시는 `%LOCALAPPDATA%\HyunjaHost`에 둔다. 실행 파일은 자체 코드 서명이 없어 Windows에서 확인 안내가 표시될 수 있다.
+
+실행할 때마다 별도의 방과 전용 참가 링크가 생긴다. 브라우저가 열리지 않으면 콘솔의 방장 화면 주소를 연다. 방장 PC의 QR과 링크를 공유하고 두 명 이상이 닉네임을 등록하면 **게임 시작**을 누른다. 새 터널이 연결될 때까지 1분 정도 걸릴 수 있다. 터널이 교체되면 화면에 새로 표시된 QR을 공유한다. 콘솔을 닫거나 PC를 끄면 해당 방과 참가 기록이 사라진다.
+
+방장 PC가 판정과 휴대폰 파일 전송을 담당한다. 기존 로그인·관리자 서버 및 공통 QR·8자리 번호와 독립적이다. 공용 화면은 로컬 루프백에서만 열고 참가용 포트만 Quick Tunnel에 연결한다. 실제 인원으로 운영하기 전에 방장 PC의 업로드 대역폭을 확인한다.
+
 ## 동시 입장과 배포 순서
 
 홈페이지 관리 모드의 Quick Tunnel에서는 PC가 입장 문서, 방 번호 확인, 참가 세션과 실시간 경기를 담당한다. 휴대폰의 공개 스크립트, 스타일시트와 이미지는 홈페이지의 `/arena/`에서 제공한다. 이 경로의 공개 파일에만 익명 교차 출처 요청을 허용한다. PC가 스크립트와 스타일시트에 SHA-384 무결성 값을 붙이므로 Sites와 PC에는 같은 커밋의 파일을 사용한다. 두 빌드는 줄바꿈을 LF로 통일한다. 경기와 접수 중에는 배포하지 않는다. Sites에 파일을 먼저 배포하고 응답을 확인한 뒤 PC의 자동 실행 경로를 새 설치 폴더로 바꾼다. 로컬 공용 화면과 오프라인 시연은 계속 PC 파일을 쓴다.
@@ -39,6 +47,6 @@ node Sites/admin-check.mjs
 ## Sites 재배포
 
 1. 기존 Sites 프로젝트 `appgprj_6b301f011c68819193be74b009378e5d`의 소스를 Sites 플러그인으로 `.sites-worker`에 연다. 현재 공개 주소와 공개 범위를 유지한다.
-2. 프로젝트 루트에서 `node Sites/build.mjs --publish`와 `node .sites-worker/scripts/validate-artifact.mjs`를 실행한다. Worker 원본과 배포 결과가 함께 갱신된다. `BUCKET` 연결과 기존 환경 변수를 보존한다.
+2. Windows에서 잠금 파일 기준으로 의존성을 준비하고 PowerShell 7.4 이상으로 `./Server/tools/build-host.ps1`을 실행한다. 운영용 의존성만 설치한 별도 폴더는 `-Modules <node_modules 경로>`로 지정한다. 새로 만든 `Logs/host/HyunjaHost.exe`의 실행과 QR을 확인한다. 기존 관리자 PC의 버전을 유지하는 경우에만 `$env:HYUNJA_ARENA_PUBLIC`을 해당 설치본의 `Server/public` 절대 경로로 설정한다. 프로젝트 루트에서 `node Sites/build.mjs --publish`와 `node .sites-worker/.sites-checkout/scripts/validate-artifact.mjs`를 실행한다. Worker 원본과 배포 결과가 함께 갱신된다. `BUCKET` 연결과 기존 환경 변수를 보존한다.
 3. Sites 전용 체크아웃만 Sites 게시 절차로 배포한다. 게임 저장소와 운영 키를 게시 소스에 넣지 않는다.
 4. 대기 상태에서 공개 화면을 확인한다. 인터넷 경기 실행 후 QR로 실제 대기실 입장, 동일 브라우저 복귀, 관전 전환, 다음 경기, 종료를 검사한다.

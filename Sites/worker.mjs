@@ -173,6 +173,12 @@ export async function handle(request,env,assets) {
   if (!Object.hasOwn(assets,path)) return empty(404);
   const asset = assets[path];
   const [type,body,binary] = asset;
+  if (path === '/HyunjaHost.exe') {
+    return new Response(request.method === 'HEAD' ? null : imageBytes(asset), {
+      headers:{...headers,'content-type':'application/octet-stream',
+        'content-disposition':'attachment; filename="HyunjaHost.exe"'}
+    });
+  }
   if (path.startsWith('/arena/')) {
     // Public, credential-free subresources. Revalidate on deployment and preserve SRI bytes.
     return new Response(request.method === 'HEAD' ? null : binary ? imageBytes(asset) : body, {

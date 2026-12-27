@@ -353,3 +353,14 @@ test('multi-room invitations resolve only on the signed PC and never expose host
   site.expire();
   assert.equal((await site.call('/room/12345678')).headers.get('location'),'/?closed');
 });
+
+test('host download is an attachment with identical bytes on repeated requests',async()=>{
+  const assets={'/HyunjaHost.exe':['application/octet-stream','TVqQ',true]};
+  const read=method=>handle(new Request('https://example.org/HyunjaHost.exe',{method}),{},assets);
+  for(const method of ['HEAD','GET','GET']){
+    const response=await read(method);
+    assert.equal(response.headers.get('content-disposition'),'attachment; filename="HyunjaHost.exe"');
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],method==='HEAD'?[]:[77,90,144]);
+  }
+  assert.equal((await read('POST')).status,405);
+});
