@@ -6,13 +6,13 @@ const unit = 36;
 export const tickMs = 50;
 const ticks = ms => ms / tickMs;
 export const sword = {id:'hwasan', name:'화산파', reach:2*unit, period:ticks(300), damage:6,
-  windup:ticks(100), halfArc:85, effect:'기동력과 연타'};
+  windup:ticks(100), halfArc:85, effect:'돌며 연속 베기'};
 const fistWindup = ticks(200);
 // The opaque thrust spans 219 by 90 pixels at full extension (half a world unit per pixel).
 export const fist = {id:'shaolin', name:'소림', reach:110, width:45, travel:ticks(150), fade:ticks(250), period:ticks(1000), damage:fx.punchDamage,
-  effect:'넉백과 반격'};
+  effect:'밀치기와 반격'};
 const fan = {id:'tang', name:'사천당가', reach:2.4*unit, period:ticks(600), damage:36,
-  effect:'중독과 은신'};
+  effect:'독 폭발과 은신'};
 export const augments = Object.freeze([sword, fist, fan]);
 const orbitRadius = 1.8 * unit;
 const expiry = ticks(1500);
