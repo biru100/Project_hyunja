@@ -1,6 +1,7 @@
 // Loaded only by /host and /play. The fragment keeps the invite out of HTTP logs.
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const unavailable = '중계 연결을 열지 못했습니다. 잠시 후 새로고침해 주세요.';
+const relayOff = '직접 연결에 실패했고 무료 중계가 중단된 상태입니다. 다른 네트워크에서 다시 시도해 주세요.';
 const unanswered = '방장 응답이 없습니다. 방장에게 새 방의 QR 코드를 요청해 주세요.';
 const closed = '방이 닫혔습니다. 방장에게 새 QR 코드를 요청하세요.';
 const randomId = () => crypto.randomUUID().replaceAll('-','');
@@ -9,6 +10,7 @@ async function signal(action,body={}) {
   const response = await fetch('/api/rtc',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({action,...body}),redirect:'error',keepalive:action==='end',signal:AbortSignal.timeout(8000)});
   if (!response.ok) {
+    if (body.relay && response.status===503) throw Error(relayOff);
     if (action==='create' || action==='challenge') {
       if (response.status===401 || response.status===400) throw Error('비밀번호를 확인해 주세요.');
       if (response.status===429) throw Error('시도가 많습니다. 잠시 후 다시 시도해 주세요.');
@@ -54,11 +56,10 @@ async function join(socket) {
   const room = location.hash.slice(1);
   if (!/^[a-f0-9]{32}$/.test(room)) return socket.fail(closed);
   const key = 'hyunja.peer.'+room;
-  let token = randomId(), recentRelay = false;
+  let token = randomId();
   try {
     token = localStorage.getItem(key) || token;
     localStorage.setItem(key,token);
-    recentRelay = Number(sessionStorage.getItem(key+'.relay'))>Date.now();
   } catch {}
   let pc, channel, timer, directId, switching=false;
   const waiting = ()=>socket.readyState===0;
@@ -72,18 +73,13 @@ async function join(socket) {
     clearTimeout(timer);
     channel=pipe;
     socket.readyState=1;
-    socket.transport=indirect ? 'https' : 'webrtc';
+    Object.defineProperty(socket,'transport',{get:()=>indirect ? pipe.transport : 'webrtc'});
     socket.send=data=>{ if (pipe.readyState==='open') pipe.send(data); };
-    pipe.onclose=event=>event.code===410 ? socket.fail(closed) : socket.close();
+    pipe.onclose=event=>event.code===410 ? socket.fail(closed) : event.code===503 ? socket.fail(relayOff) : socket.close();
     pipe.onmessage=({data})=>{
       if (socket.readyState!==1) return;
       const welcome=socket.negotiating;
-      if (welcome) {
-        socket.negotiating=false;
-        if (indirect) {
-          try { sessionStorage.setItem(key+'.relay',String(Date.now()+300000)); } catch {}
-        }
-      }
+      if (welcome) socket.negotiating=false;
       if (typeof data === 'string' && data.startsWith('close:')) {
         const code=Number(data.slice(6));
         return code===4005 ? socket.fail(closed) : socket.close(code);
@@ -91,7 +87,7 @@ async function join(socket) {
       socket.onmessage({data});
       if (welcome && indirect) {
         const status=document.getElementById('connection');
-        if (status) status.textContent='중계 연결됨';
+        if (status) status.textContent='무료 중계 연결됨';
       }
     };
     pipe.send(token);
@@ -110,7 +106,7 @@ async function join(socket) {
     clearTimeout(timer);
     pc?.close();
     const status=document.getElementById('connection');
-    if (status) status.textContent='중계 연결 중';
+    if (status) status.textContent='무료 중계 연결 중';
     try {
       const {prepareRelay}=await import('/relay.js');
       const local=await prepareRelay();
@@ -119,10 +115,11 @@ async function join(socket) {
       const response=await answer(id,true);
       if (waiting()) connected(await local.connect(response.relay,id,false),true);
     } catch (error) {
-      if (waiting()) socket.fail(error.message===closed ? closed : unavailable);
+      if (waiting()) socket.fail([closed,relayOff].includes(error.message) ? error.message : unavailable);
     }
   }
-  if (recentRelay || !globalThis.RTCPeerConnection) return fallback();
+  // Recheck the current network even if the previous join needed a relay.
+  if (!globalThis.RTCPeerConnection) return fallback();
   try {
     pc=connection();
     const pipe=pc.createDataChannel(globalThis.battleFrame.protocol);

@@ -2,6 +2,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
 import worker from '../Logs/sites/dist/server/index.js';
+import {serveRelay} from './worker.mjs';
 import {roomVerifier} from '../Server/src/room-access.js';
 import {openRoom} from '../Server/src/portable.js';
 import {verifier} from '../Server/src/operators.js';
@@ -9,10 +10,15 @@ import {relayDatabase} from './relay-db.mjs';
 
 const DB=relayDatabase();
 const fallback=process.argv.includes('--relay');
+const httpOnly=process.argv.includes('--https');
+const mixed=process.argv.includes('--mixed');
+const drop=process.argv.includes('--drop');
+let upgrades=0,posts=0,dropped=false;
 let lostReply=false;
 
 const require = createRequire(new URL('../Server/package.json',import.meta.url));
 const {chromium} = require('playwright-core');
+const {WebSocketServer} = require('ws');
 const {PNG} = require('pngjs');
 const jsQR = require('jsqr');
 const password = '현자-'+crypto.randomUUID();
@@ -43,13 +49,33 @@ const server = createServer(async (req,res)=>{
     body:parts.length ? Buffer.concat(parts) : undefined});
   const response = req.url==='/api/match' ? Response.json({mode:'offline'}) :
     await worker.fetch(request,{BUCKET,ARENA_ROOM_ACCESS,DB});
+  if (req.url==='/api/relay') posts++;
   // Simulate a lost response AFTER storing the first phone packet.
-  if (fallback && !lostReply && req.url==='/api/relay' && parts[0]?.[0]===0 && response.ok) {
+  if (httpOnly && !lostReply && req.url==='/api/relay' && parts[0]?.[0]===0 && response.ok) {
     lostReply=true;
     return res.writeHead(502).end();
   }
   res.writeHead(response.status,Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
+});
+const sockets=new WebSocketServer({noServer:true});
+server.on('upgrade',(req,socket,head)=>{
+  if (req.url!=='/api/relay' || req.headers.origin!==origin || httpOnly)
+    return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+  sockets.handleUpgrade(req,socket,head,ws=>{
+    upgrades++;
+    ws.binaryType='arraybuffer';
+    if (drop) {
+      const send=ws.send.bind(ws);
+      let sending=false;
+      ws.on('message',b=>{ sending=b.byteLength>25 && new Uint8Array(b)[0]===0; });
+      ws.send=data=>{
+        if (!dropped && sending) { dropped=true; return ws.terminate(); }
+        send(data);
+      };
+    }
+    serveRelay(ws,{DB});
+  });
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin = 'http://127.0.0.1:'+server.address().port;
@@ -76,7 +102,7 @@ try {
   await host.goto(origin);
   await host.click('.web-host');
   await host.waitForSelector('#hostPassword');
-  await host.locator('#roomAccess').screenshot({path:'Logs/room-access.png'});
+  if (!fallback) await host.locator('#roomAccess').screenshot({path:'Logs/room-access.png'});
   assert.equal(rooms(),0);
   await host.keyboard.press('Escape');
   await host.waitForURL(origin+'/');
@@ -108,6 +134,9 @@ try {
     await client.goto(origin);
     await client.addScriptTag({url:'/web/frame.js'});
     await client.addScriptTag({url:'/rtc.js'});
+    if (fallback) await client.evaluate(()=>{
+      Object.defineProperty(window,'RTCPeerConnection',{value:undefined});
+    });
     const result = await client.evaluate(async hash=>{
       location.hash = hash;
       const start = performance.now();
@@ -152,12 +181,16 @@ try {
     });
     console.log(stats);
     assert.equal(stats.entered,150);
+    console.log({upgrades,posts});
+    assert.equal(posts,0);
+    assert.equal(upgrades,fallback ? 300 : 0);
     assert.deepEqual(errors,[]);
     await host.goto(origin);
   } else {
     const phones = await Promise.all(['무림','강호'].map(async name=>{
       const page = await makePage(true);
-      if (fallback) await page.addInitScript(first=>{
+      if (fallback && (!mixed || name==='무림')) await page.addInitScript(first=>{
+        if (sessionStorage.getItem('network-restored')) return;
         const Native=RTCPeerConnection;
         window.RTCPeerConnection=class extends Native {
           constructor(config) { super(first ? {iceServers:[],iceTransportPolicy:'relay'} : config); }
@@ -173,12 +206,19 @@ try {
       return page;
     }));
     await host.waitForSelector('#start:enabled');
-    for (const phone of phones) assert.equal(await phone.evaluate(()=>ws.transport),fallback ? 'https' : 'webrtc');
-    if (fallback) { assert.ok(lostReply); assert.equal(DB.count(),2); }
-    else assert.equal(DB.count(),0);
-    console.log('roster OK',fallback ? 'HTTPS after no candidates / stalled ICE / lost reply' : 'direct WebRTC');
+    const routes=await Promise.all(phones.map(p=>p.evaluate(()=>ws.transport)));
+    console.log('roster OK',routes,{upgrades,posts});
+    const relayed=fallback ? mixed ? 1 : 2 : 0;
+    assert.equal(DB.count(),relayed);
+    assert.equal(upgrades,httpOnly ? 0 : relayed*2);
+    if (drop) { assert.ok(dropped); assert.ok(routes.includes('https')); }
+    else assert.deepEqual(routes,phones.map((_,i)=>i<relayed ? httpOnly ? 'https' : 'wss' : 'webrtc'));
+    if (httpOnly) assert.ok(lostReply);
+    if (!httpOnly && !drop) assert.equal(posts,0);
+    if (mixed) await phones[0].evaluate(()=>sessionStorage.setItem('network-restored','1'));
     await phones[0].reload();
     await phones[0].waitForFunction(()=>document.querySelector('#nickname').value==='무림');
+    if (mixed) assert.equal(await phones[0].evaluate(()=>ws.transport),'webrtc');
     const bots = process.argv.includes('--bots');
     await host.click(bots ? '#startWithBots' : '#start');
     if (bots) await host.waitForFunction(()=>frame.count===150 && frame.bots===148);
@@ -227,6 +267,8 @@ try {
   }
 } finally {
   await browser?.close();
+  for (const ws of sockets.clients) ws.terminate();
+  sockets.close();
   server.close();
   DB.close();
 }

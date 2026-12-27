@@ -1,6 +1,6 @@
 import {test,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {handle} from './worker.mjs';
+import {handle,serveRelay} from './worker.mjs';
 import {relayDatabase} from './relay-db.mjs';
 import {roomProof,roomVerifier} from '../Server/src/room-access.js';
 
@@ -463,6 +463,8 @@ test('웹 방의 연결 요청은 같은 출처에서만 받고 방장 권한과
 });
 
 test('HTTPS 중계는 방장 승인과 방향별 키를 요구하고 패킷 중복·만료·방 종료를 처리한다',async t=>{
+  const base=Date.parse('2026-12-27T00:00:00Z');
+  const clock=t.mock.method(Date,'now',()=>base);
   const {post,create,env}=await browserSite();
   env.DB=relayDatabase();
   t.after(()=>env.DB.close());
@@ -504,9 +506,45 @@ test('HTTPS 중계는 방장 승인과 방향별 키를 요구하고 패킷 중�
   assert.deepEqual(await read(id,2),[1,1,...data]);
   assert.deepEqual(await read(id,0,0,1),[1,1]);
   assert.deepEqual(await read(ticket,3,0,1),[1,1]);
-  const now=Date.now();
-  t.mock.method(Date,'now',()=>now+31000);
+  clock.mock.mockImplementation(()=>base+31000);
   assert.equal((await exchange(id,2)).status,410);
+  assert.equal((await post({...host,action:'end'})).status,200);
+  assert.equal(env.DB.count(),0);
+});
+
+test('무료 종료 시 새 중계와 열린 중계를 막아도 방장의 P2P 연결은 유지한다',async t=>{
+  let now=Date.parse('2027-01-31T14:59:59Z');
+  t.mock.method(Date,'now',()=>now);
+  const {post,create,env}=await browserSite();
+  env.DB=relayDatabase();
+  t.after(()=>env.DB.close());
+  const host=await (await post(await create())).json();
+  const {room}=host;
+  const relay='04'+'fe'.repeat(64);
+  const {id}=await (await post({action:'offer',room,relay})).json();
+  assert.equal((await post({...host,action:'answer',id,relay})).status,200);
+  const upgrade=origin=>handle(new Request('https://site.test/api/relay',{
+    headers:{origin,upgrade:'websocket'}
+  }),env,{});
+  assert.equal((await upgrade('https://other.test')).status,403);
+  const socket=new EventTarget();
+  socket.close=code=>{ socket.code=code; };
+  serveRelay(socket,env);
+  now+=1000;
+  const body=new Uint8Array(25);
+  body.set(Buffer.from(id,'hex'),1);
+  socket.dispatchEvent(new MessageEvent('message',{data:body.buffer}));
+  assert.equal(socket.code,4503);
+  assert.equal((await upgrade('https://site.test')).status,503);
+  const headers={origin:'https://site.test','content-type':'application/octet-stream','content-length':'25'};
+  assert.equal((await handle(new Request('https://site.test/api/relay',{method:'POST',headers,body}),env,{})).status,503);
+  assert.equal((await post({room,id,action:'read'})).status,503);
+  assert.equal((await post({room,relay,action:'offer'})).status,503);
+  const sdp='v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel';
+  const direct=await (await post({action:'offer',room,sdp})).json();
+  assert.deepEqual(await (await post({...host,action:'poll'})).json(),[{...direct,sdp}]);
+  assert.equal((await post({...host,action:'answer',sdp,...direct})).status,200);
+  assert.deepEqual(await (await post({room,action:'read',...direct})).json(),{sdp});
   assert.equal((await post({...host,action:'end'})).status,200);
   assert.equal(env.DB.count(),0);
 });

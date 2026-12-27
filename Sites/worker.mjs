@@ -301,6 +301,12 @@ function imageBytes(asset) {
   return asset[1];
 }
 
+// Sites hosting is waived through Jan 31, 2027. Stop at midnight in Korea
+// unless the published no-cost period is explicitly extended and reviewed.
+// https://learn.chatgpt.com/docs/sites/usage-and-cost
+const relayUntil = Date.parse('2027-02-01T00:00:00+09:00');
+const canRelay = env => !!env.DB && Date.now() < relayUntil;
+
 // Only an authenticated room host can accept a fallback connection. Store
 // opaque, independent capabilities as digests, never the browser's player token.
 const relayDigest = async value=>hex(await crypto.subtle.digest('SHA-256',encode(value)));
@@ -317,38 +323,115 @@ async function openRelay(db,room,id,now) {
 // One unacknowledged encrypted packet per direction. A lost HTTP reply can
 // safely retry the same sequence. A phone cannot extend a dead host's lease.
 async function exchange(request,env) {
-  if (request.method!=='POST' || request.headers.get('origin')!==new URL(request.url).origin ||
-      request.headers.get('content-type')!=='application/octet-stream') return empty(403);
-  if (!env.DB) return empty(503);
+  if (request.headers.get('origin')!==new URL(request.url).origin) return empty(403);
+  if (!canRelay(env)) return empty(503);
+  if (request.method==='GET' && request.headers.get('upgrade')?.toLowerCase()==='websocket') {
+    if (typeof WebSocketPair==='undefined') return empty(426);
+    const [client,server]=Object.values(new WebSocketPair());
+    server.binaryType='arraybuffer';
+    server.accept();
+    serveRelay(server,env);
+    return new Response(null,{status:101,webSocket:client});
+  }
+  if (request.method!=='POST' || request.headers.get('content-type')!=='application/octet-stream') return empty(403);
   const size = Number(request.headers.get('content-length') || Infinity);
   if (size>131072+25) return empty(413);
   const buffer = await request.arrayBuffer();
-  if (size<25 || size!==buffer.byteLength) return empty(400);
+  if (size!==buffer.byteLength) return empty(400);
+  const result=await relayPacket(env,buffer);
+  if (typeof result==='number') return empty(result);
+  return new Response(result,{headers:{...headers,'content-type':'application/octet-stream'}});
+}
+
+// A Worker instance cannot own both ends of a room. Keep the same ordered
+// mailbox across isolates, upgrades and HTTP retries. No tickets in URLs.
+export function serveRelay(server,env) {
+  const session={};
+  let busy=false, ended=false;
+  const close=code=>{
+    if (ended) return;
+    ended=true;
+    clearTimeout(timeout);
+    session.wake?.();
+    server.close(code);
+  };
+  let timeout=setTimeout(()=>close(4000),5000);
+  server.addEventListener('close',()=>close(1000));
+  server.addEventListener('error',()=>close(4000));
+  server.addEventListener('message',async ({data})=>{
+    if (ended) return;
+    if (!canRelay(env)) return close(4503);
+    if (!(data instanceof ArrayBuffer)) return close(4400);
+    // A zero-length frame interrupts a parked read when a player taps.
+    if (!data.byteLength) return session.wake?.();
+    if (busy) return close(4400);
+    busy=true;
+    clearTimeout(timeout);
+    session.interrupted=false;
+    session.wake=()=>{ session.interrupted=true; session.resume?.(); };
+    try {
+      const result=await relayPacket(env,data,session);
+      if (ended) return;
+      if (typeof result==='number') return close(4000+result);
+      server.send(result);
+      timeout=setTimeout(()=>close(4000),Math.min(15000,Math.max(0,relayUntil-Date.now())));
+    } catch { close(4000); }
+    finally { busy=false; }
+  });
+}
+
+async function relayPacket(env,buffer,session) {
+  if (!canRelay(env)) return 503;
+  const size=buffer.byteLength;
+  if (size<25 || size>131072+25) return 400;
   const input = new DataView(buffer);
   const flags = input.getUint8(0), role = flags & 1, readOnly = flags & 2;
   const seq = input.getUint32(17), ack = input.getUint32(21);
-  if (flags>3 || (readOnly && seq) || (!role && size>16384+25) || (seq ? size<25+28 : size!==25)) return empty(400);
+  if (flags>3 || (readOnly && seq) || (!role && size>16384+25) || (seq ? size<25+28 : size!==25)) return 400;
   const ticket = await relayDigest(hex(buffer.slice(1,17)));
+  if (session) {
+    if (session.ticket && (session.ticket!==ticket || session.role!==role)) return 403;
+    session.ticket=ticket;
+    session.role=role;
+  }
   const own = role ? 'host' : 'phone', other = role ? 'phone' : 'host';
   const now = Date.now();
   const fields = `${other}_seq AS seq, ${other}_ack AS ack, CASE WHEN ${other}_seq>? THEN ${other}_box END AS packet`;
-  const row = readOnly
-    ? await env.DB.prepare(`SELECT ${fields} FROM rtc_relay WHERE ${own}=? AND expires>?`).bind(ack,ticket,now).first()
-    : await env.DB.prepare(`UPDATE rtc_relay SET
+  let row;
+  if (readOnly) {
+    const query=env.DB.prepare(`SELECT ${fields} FROM rtc_relay WHERE ${own}=? AND expires>?`);
+    // Only hold idle WebSocket reads. Bound D1 work per event and let
+    // incoming data interrupt the wait without losing a pending ACK.
+    for (let n=0;;n++) {
+      if (!canRelay(env)) return 503;
+      row=await query.bind(ack,ticket,Date.now()).first();
+      if (!session || !row || row.seq>ack || row.ack!==session.lastAck || session.interrupted || n>=7) break;
+      await new Promise(resolve=>{
+        const timer=setTimeout(resolve,Math.min(240,80+n*40));
+        session.resume=()=>{ clearTimeout(timer); resolve(); };
+      });
+      session.resume=null;
+      if (session.interrupted) break;
+    }
+  } else {
+    row=await env.DB.prepare(`UPDATE rtc_relay SET
     ${own}_box=CASE WHEN ${own}_seq<? THEN ? ELSE ${own}_box END,
     ${own}_seq=max(${own}_seq,?), ${own}_ack=max(${own}_ack,?)
     ${role ? ',expires=?' : ''}
     WHERE ${own}=? AND expires>? AND ?<=${other}_seq AND ?<=${own}_seq+1
     RETURNING ${fields}`).bind(seq,seq ? buffer.slice(25) : null,seq,ack,
       ...(role ? [now+30000] : []),ticket,now,ack,seq,ack).first();
-  if (!row) return empty(410);
+  }
+  if (!canRelay(env)) return 503;
+  if (!row) return 410;
+  if (session) session.lastAck=row.ack;
   const packet = new Uint8Array(row.packet || 0);
   const out = new Uint8Array(8+packet.length);
   const header = new DataView(out.buffer);
   header.setUint32(0,row.seq);
   header.setUint32(4,row.ack);
   out.set(packet,8);
-  return new Response(out,{headers:{...headers,'content-type':'application/octet-stream'}});
+  return out;
 }
 
 // Direct descriptions and public relay keys expire independently of the room.
@@ -384,7 +467,7 @@ async function signal(request,env,path) {
   const valid = typeof sdp === 'string' && sdp.startsWith('v=0') && sdp.includes('m=application ') &&
     !/^m=(?!application )/m.test(sdp);
   const indirect = typeof relay==='string' && /^04[a-f0-9]{128}$/.test(relay);
-  if (indirect && !env.DB) return empty(503);
+  if (indirect && !canRelay(env)) return empty(503);
   const description = indirect ? {relay} : {sdp};
   if (action === 'offer' && (valid || indirect)) {
     if (indirect && typeof replaces==='string' && rtcId.test(replaces)) description.replaces = replaces;
@@ -397,6 +480,7 @@ async function signal(request,env,path) {
     if (!item) return reply({});
     await bucket.delete(answer+id);
     const result = await item.json();
+    if (result.relay && !canRelay(env)) return empty(503);
     return result.until > now ? reply(result.relay ? {relay:result.relay} : {sdp:result.sdp}) : empty(410);
   }
   if (secret !== lease.secret) return empty(403);
