@@ -15,7 +15,7 @@ export function peer(url, cookie, protocol = []) {
   const options = cookie ? {headers:{Cookie:cookie},origin:new URL(url).origin} : {};
   const ws = new WebSocket(cookie ? url.replace(/^http/,'ws') + '/play' : url, protocol, options);
   const waiting = new Set();
-  let state, hello, info, names = {};
+  let state, hello, info, history, names = {};
   function until(check, ms = 4000) {
     return new Promise((resolve,reject) => {
       const receive = msg => {
@@ -32,11 +32,14 @@ export function peer(url, cookie, protocol = []) {
     });
   }
   ws.on('message', (data, binary) => {
-    const msg = binary ? globalThis.battleFrame.decodeFrame(data, hello.rules, info, names, globalThis.battleFrame.hasMotion(ws.protocol)) : JSON.parse(data);
+    const msg = binary ? globalThis.battleFrame.decodeFrame(data, hello.rules, info, names, globalThis.battleFrame.hasMotion(ws.protocol), history) : JSON.parse(data);
     if (msg.type === 'info') { info = msg; return; }
     if (msg.type === 'names') { names = msg.names; return; }
     if (msg.type === 'state') state = msg;
-    if (msg.type === 'welcome') hello = msg;
+    if (msg.type === 'welcome') {
+      hello = msg;
+      history = globalThis.battleFrame.frameHistory(ws.protocol);
+    }
     for (const fn of waiting) fn(msg);
   });
   return {

@@ -36,11 +36,166 @@ const frameFeedbackKinds = [
 ];
 const frameFeedbackCodes = new Map(frameFeedbackKinds.map((kind,i) => [kind,i]));
 
+// Motion v2 keeps the last delivered 14 payload bytes for each 16-bit fighter ID.
+// WebSockets are ordered. A skipped broadcast never enters this codec, and a
+// reconnect gets a new history. Keep rows by ID even when they leave the camera.
+function frameHistory(key) {
+  return key === protocol ? {rows:new Map(), hazards:[]} : null;
+}
+
+// Warning geometry is immutable for an event ID. Double precision keeps both
+// the arrow flight and off-grid rock positions identical to the public view.
+// IDs and start ticks use uint32. A batch has at most 150 members, a warning
+// lasts 20 or 30 ticks, and the arrow tag shares the high bit of that delay.
+const rockBytes = 27, arrowBytes = rockBytes + 24;
+function writeWarnings(view, at, hazards) {
+  view.setUint16(at,hazards ? hazards.length+1 : 0);
+  at+=2;
+  if (!hazards) return at;
+  for (const h of hazards) {
+    const arrow = h.kind==='arrow', delay=h.due-h.start, offset=h.id-h.batch;
+    if ((!arrow && h.kind!=='rock') || h.id!==(h.id>>>0) || h.start!==(h.start>>>0) ||
+        offset<0 || offset>255 || delay<0 || delay>127 || h.radius<0 || h.radius>255)
+      throw new RangeError('Invalid phone warning');
+    view.setUint32(at,h.id);
+    view.setUint32(at+4,h.start);
+    view.setUint8(at+8,offset);
+    view.setUint8(at+9,delay | (arrow ? 128 : 0));
+    view.setUint8(at+10,h.radius);
+    view.setFloat64(at+11,h.x);
+    view.setFloat64(at+19,h.y);
+    if (arrow) {
+      view.setFloat64(at+27,h.endX);
+      view.setFloat64(at+35,h.endY);
+      view.setFloat64(at+43,h.travel);
+    }
+    at+=arrow ? arrowBytes : rockBytes;
+  }
+  return at;
+}
+
+function readWarnings(view, at, history) {
+  const count=view.getUint16(at);
+  at+=2;
+  if (!count) return at;
+  history.hazards=[];
+  for (let i=1;i<count;i++) {
+    const id=view.getUint32(at), start=view.getUint32(at+4), tag=view.getUint8(at+9);
+    const h={id,batch:id-view.getUint8(at+8),start,due:start+(tag&127),
+      kind:tag&128 ? 'arrow' : 'rock',radius:view.getUint8(at+10),
+      x:view.getFloat64(at+11),y:view.getFloat64(at+19)};
+    if (tag&128) {
+      h.endX=view.getFloat64(at+27);
+      h.endY=view.getFloat64(at+35);
+      h.travel=view.getFloat64(at+43);
+    }
+    history.hazards.push(h);
+    at+=tag&128 ? arrowBytes : rockBytes;
+  }
+  return at;
+}
+
+// Most lobby IDs fit in one byte. 255 escapes to a complete uint16.
+function packRows(view, start, history, targets, hazards = []) {
+  const bytes = new Uint8Array(view.buffer);
+  const count = bytes[11];
+  const changed = targets && (!history.targets || targets.length !== history.targets.length ||
+    targets.some((id,i) => id !== history.targets[i]));
+  if (targets?.length > 150) throw new RangeError('Invalid spectator list');
+  // Worst case per row: escaped ID, 14-bit change mask, all 14 bytes.
+  const warnings = hazards.length!==history.hazards.length ||
+    hazards.some((h,i)=>h.id!==history.hazards[i].id) ? hazards : null;
+  if (hazards.length>=65535) throw new RangeError('Too many phone warnings');
+  let size = bytes.length + count*3 + 3 + (changed ? targets.length*3 : 0);
+  if (warnings) for (const h of warnings) size += h.kind==='arrow' ? arrowBytes : rockBytes;
+  const out = new Uint8Array(size);
+  out.set(bytes.subarray(0,start));
+  let at = writeWarnings(new DataView(out.buffer),start,warnings);
+  if (warnings) history.hazards = warnings;
+  function putId(id) {
+    if (!Number.isInteger(id) || id<0 || id>65535) throw new RangeError('Invalid phone ID');
+    if (id>=255) { out[at++]=255; out[at++]=id>>8; }
+    out[at++]=id;
+  }
+  // 0 = no list in this phase, 255 = unchanged, otherwise count + 1.
+  out[at++] = !targets ? 0 : changed ? targets.length+1 : 255;
+  if (changed) {
+    for (const id of targets) putId(id);
+    history.targets = targets.slice();
+  }
+  let row = start;
+  for (let i=0;i<count;i++,row+=playerBytes) {
+    const id = view.getUint16(row);
+    putId(id);
+    const previous = history.rows.get(id);
+    if (!previous) {
+      const first = bytes.slice(row+2,row+playerBytes);
+      history.rows.set(id,first);
+      out.set(first,at);
+      at += first.length;
+      continue;
+    }
+    const tag = at;
+    at += 2;
+    let mask = 0;
+    for (let j=0;j<playerBytes-2;j++) {
+      const value = bytes[row+2+j];
+      if (previous[j] === value) continue;
+      mask |= 1<<j;
+      out[at++] = previous[j] = value;
+    }
+    out[tag] = mask>>8;
+    out[tag+1] = mask;
+  }
+  out.set(bytes.subarray(row),at);
+  return out.subarray(0,at+bytes.length-row);
+}
+
+// Restore fixed offsets before reading forward references or the escaped row
+// indices at the end. An unchanged one-byte ID row expands from 3 to 16 bytes.
+function unpackRows(view, start, count, history) {
+  let at = readWarnings(view,start,history);
+  function readId() {
+    const id = view.getUint8(at++);
+    if (id!==255) return id;
+    at+=2;
+    return view.getUint16(at-2);
+  }
+  const list = view.getUint8(at++);
+  if (list===255 ? !history.targets : list>151)
+    throw new RangeError('Invalid spectator list');
+  if (list && list!==255) history.targets = Array.from({length:list-1},readId);
+  const input = new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
+  const bytes = new Uint8Array(view.byteLength + count*13);
+  bytes.set(input.subarray(0,start));
+  let row = start;
+  for (let i=0;i<count;i++) {
+    const id = readId();
+    bytes[row++] = id>>8;
+    bytes[row++] = id;
+    let previous = history.rows.get(id);
+    if (previous) {
+      const mask = view.getUint16(at);
+      at+=2;
+      if (mask>>14) throw new RangeError('Invalid phone row mask');
+      for (let j=0;j<playerBytes-2;j++) if (mask & (1<<j)) previous[j]=view.getUint8(at++);
+    } else {
+      previous = new Uint8Array(playerBytes-2);
+      for (let j=0;j<previous.length;j++) previous[j]=view.getUint8(at++);
+      history.rows.set(id,previous);
+    }
+    bytes.set(previous,row);
+    row+=previous.length;
+  }
+  bytes.set(input.subarray(at),row);
+  return {view:new DataView(bytes.buffer,0,row+input.length-at), targets:list ? history.targets : undefined};
+}
+
 // Card effects change reach and width in tenths of a world unit. Both stay below 2048 tenths.
 // Zero means the fighter has no cards and the page falls back to the sect defaults.
 const tenths = value => Math.round((value ?? 0) * 10);
 
-function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
+function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [], walls = [], images = [], feedback = [], gauge, skillCasts = [], ranking, camera, history, targets, hazards}, self, rules, withPoison = true, withScent = withPoison, withStrong = withScent, withPalette = withStrong, withMotion = rules.augments.length <= 3) {
   const stealthLeft = Math.max(0, (self.stealthReady ?? 0) - tick);
   // Up to 16 fighters, preserve every bit of the old format. In larger views
   // a 4-bit row of 15 escapes to one byte read from the end of the frame.
@@ -123,6 +278,7 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
   if (imageCountBytes) view.setUint16(headerBytes,images.length);
   let at = headerBytes + imageCountBytes;
   if(cueCountBytes){view.setUint16(at,cues.length);at+=2;}
+  const rowStart = at;
   if (withMotion && rules.augments.length > 3) throw new RangeError('Motion frame supports three sects');
   for (const p of players) {
     // Ids count lobby visitors, so they can pass 255 even with 150 fighters.
@@ -419,13 +575,13 @@ function encodeFrame({tick, alive, players, healthEvents, hits, swings, cues = [
     at += feedbackBytes;
   }
   if (at!==end) throw new RangeError('Phone frame size mismatch');
-  return view.buffer;
+  return history ? packRows(view,rowStart,history,targets,hazards) : view.buffer;
 }
 
 // Rebuilds the full state from a frame and the latest info and names messages.
-function decodeFrame(data, rules, info, names, withMotion = rules.augments.length <= 3) {
+function decodeFrame(data, rules, info, names, withMotion = rules.augments.length <= 3, history) {
   // The browser delivers an ArrayBuffer, Node a Buffer that views a larger one.
-  const view = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+  let view = new DataView(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
   const tick = view.getUint32(0), self = view.getUint16(5);
   const players = [], hits = [], swings = [];
   let at = headerBytes;
@@ -436,6 +592,11 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
   const swingFlags = view.getUint16(14);
   const withHealth = swingFlags & 0x2000;
   const rows = at, count = view.getUint8(11);
+  if (history) {
+    const unpacked = unpackRows(view,at,count,history);
+    view = unpacked.view;
+    info = {...info, hazards:history.hazards, ...(unpacked.targets && {targets:unpacked.targets})};
+  }
   let end = view.byteLength;
   function readRow(tag) {
     const row = count>16 && tag===15 ? view.getUint8(--end) : tag;
@@ -664,7 +825,9 @@ function decodeFrame(data, rules, info, names, withMotion = rules.augments.lengt
 }
 
 // Older servers echo the first offer. Camera and motion also shipped independently.
-const protocol = 'arena-studio-motion-v1', healthProtocol = 'arena-health-v1';
-const hasStudio = key => key === protocol || key === 'arena-studio-v1';
-const hasMotion = key => key === protocol || key === 'arena-motion-v1';
-globalThis.battleFrame = {encodeFrame, decodeFrame, protocol, healthProtocol, hasStudio, hasMotion, protocols:[healthProtocol,protocol]};
+const protocol = 'arena-studio-motion-v2', motionV1 = 'arena-studio-motion-v1', healthProtocol = 'arena-health-v1';
+const hasViewport = key => key === protocol || key === motionV1;
+const hasStudio = key => hasViewport(key) || key === 'arena-studio-v1';
+const hasMotion = key => hasViewport(key) || key === 'arena-motion-v1';
+globalThis.battleFrame = {encodeFrame, decodeFrame, frameHistory, protocol, healthProtocol,
+  hasViewport, hasStudio, hasMotion, protocols:[healthProtocol,motionV1,protocol]};

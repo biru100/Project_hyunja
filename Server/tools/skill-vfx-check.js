@@ -238,7 +238,7 @@ try{
     page.on('pageerror',err=>errors.push(err.message));
     await page.goto(mobile?game.url:game.screen.replace('ws:','http:').replace('/screen','/'));
     await page.waitForFunction(()=>frame && rules && background.naturalWidth &&
-      Object.values(skills).every(s=>s.image.naturalWidth));
+      Object.values(skills).every(s=>s.image.naturalWidth) && skills.scent.surface && skills.strongScent.surface);
     await page.evaluate(()=>{ws.onmessage=null;frame=null;});
     const show=async (age,focus=1,watching=false)=>{
       const state=samples.get(age);
@@ -252,10 +252,19 @@ try{
       return page.evaluate(state=>{
         performance.now=()=>state.tick*rules.tickMs;
         update(state);
+        if (!wall && awaitingEntrance) $('previewArena').click();
+        if (!canvas.clientWidth) throw new Error('Skill replay needs a visible arena');
         const draws=[];
-        const original=ctx.drawImage;
+        const original=ctx.drawImage, badge=chargeIcon;
+        // The HUD stamps the same rock/arrow twice to show charge progress.
+        // Only count projectiles drawn in world space for the timeline checks.
+        chargeIcon=function(...args) {
+          const track=ctx.drawImage;
+          ctx.drawImage=original;
+          try { return badge(...args); } finally { ctx.drawImage=track; }
+        };
         ctx.drawImage=function(image,x,y,w,h,...rest){
-          const skill=Object.entries(skills).find(([,s])=>s.image===image);
+          const skill=Object.entries(skills).find(([,s])=>(s.surface || s.image)===image);
           if(image===thrust)throw new Error("Overlapping base thrust during flurry");
           if(skill?.[0]==='afterimage' && ctx.getTransform().a>=0)throw new Error('Lost H15 facing');
           if(skill?.[0]==='scent'||skill?.[0]==='strongScent'){
@@ -278,7 +287,7 @@ try{
           else if(skill)draws.push([skill[0],y/h*skill[1].columns+x/w]);
           original.call(this,image,x,y,w,h,...rest);
         };
-        try{draw()}finally{ctx.drawImage=original}
+        try{draw()}finally{ctx.drawImage=original;chargeIcon=badge}
         return Object.fromEntries(draws);
       },view);
     };

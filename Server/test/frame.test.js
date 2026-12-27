@@ -68,6 +68,12 @@ test('150-player frames preserve scent, compact effects, blink targets, walls, c
   const input={tick:100,alive:150,players,hits:[],swings:[],cues,walls,feedback,gauge,camera};
   const bytes=encodeFrame(input,{id:0,kills:3,stealthReady:112},RULES);
   const copy=decodeFrame(bytes,RULES,{spectating:true},{});
+  const {frameHistory,protocol}=globalThis.battleFrame;
+  const history=frameHistory(protocol), receiver=frameHistory(protocol);
+  for (let i=0;i<2;i++) {
+    const packet=encodeFrame({...input,history},{id:0,kills:3,stealthReady:112},RULES);
+    assert.deepEqual(decodeFrame(packet,RULES,{spectating:true},{},true,receiver),{...copy,hazards:[]});
+  }
   for (const i of [0,149]) for (const key of ['scentTarget','scentAge','scentMoving','fivePoisons','mountainMark'])
     assert.equal(copy.players[i][key],players[i][key],key);
   assert.deepEqual([copy.cues,copy.walls,copy.feedback,copy.gauge],[cues,walls,feedback,gauge]);
@@ -86,6 +92,65 @@ test('wall landing identifies only a visible caster on the new protocol without 
   }
 });
 
+test('v2 preserves rows by ID across skipped updates, changing views and fresh connections',()=>{
+  const {frameHistory,protocol}=globalThis.battleFrame;
+  const players=Array.from({length:150},(_,i)=>({id:i===149 ? 65535 : i===148 ? 255 : i+1,
+    x:400+i,y:300,hp:300,mode:'attack',augment:'tang',hair:i%4,walkFrame:0,online:true}));
+  const names=Object.fromEntries(players.map(p=>[p.id,'현자'+p.id]));
+  const self={id:1,seq:123456};
+  const state={tick:10,alive:150,players,hits:[],swings:[],hazards:[],targets:players.map(p=>p.id)};
+  const sender=frameHistory(protocol), receiver=frameHistory(protocol);
+  function check(input, tx=sender, rx=receiver) {
+    const packet=encodeFrame({...input,history:tx},self,RULES);
+    // Exercise both browser ArrayBuffers and Node buffers with a nonzero byte offset.
+    const data=Buffer.alloc(packet.byteLength+7);
+    data.set(packet,7);
+    const got=decodeFrame(data.subarray(7),RULES,{},names,true,rx);
+    const expected=decodeFrame(encodeFrame(input,self,RULES),RULES,
+      {targets:input.targets,hazards:input.hazards},names);
+    assert.deepEqual(got,expected);
+    return packet.byteLength;
+  }
+  const first=check(state);
+  assert.ok(check(state)<first/4);
+  state.tick+=8;
+  players.reverse();
+  Object.assign(players[0],{hp:32,online:false,mode:'guard',reach:43,width:21,
+    shield:31,hidden:true,stunUntil:45,impact:15,scentTarget:1,scentMoving:true,scentAge:18,
+    x:1000,y:888,poisonStage:5,poisonAge:4,poisonStrong:true,knockback:3,walkFrame:5});
+  state.cues=[{kind:'S07',owner:1,start:17}];
+  state.healthEvents=new Map([[65535,15]]);
+  state.targets=[65535,255,1];
+  check(state);
+  check({...state,players:[],targets:[],cues:[]});
+  check({...state,players:players.slice(-4),targets:[1,255,65535]});
+  const delta=check(state);
+  assert.ok(check(state,frameHistory(protocol),frameHistory(protocol))>delta);
+  assert.throws(()=>check({...state,targets:[65536]}),RangeError);
+  assert.equal(frameHistory('arena-studio-motion-v1'),null);
+});
+
+test('v2 warnings preserve precise geometry, first appearance, reuse and removal',()=>{
+  const {frameHistory,protocol}=globalThis.battleFrame;
+  const history=frameHistory(protocol), receiver=frameHistory(protocol);
+  const start=98765;
+  const rock={id:70000,batch:69851,start,due:start+30,kind:'rock',radius:36,x:-3.123,y:910.333};
+  const arrow={id:70001,batch:70001,start,due:start+20,kind:'arrow',radius:14,
+    x:127.1,y:789.3,endX:0,endY:611.22,travel:Math.PI};
+  function check(hazards) {
+    const packet=encodeFrame({tick:start,alive:2,players:[],hits:[],swings:[],history,hazards},{id:0},RULES);
+    const data=packet.buffer.slice(packet.byteOffset,packet.byteOffset+packet.byteLength);
+    assert.deepEqual(decodeFrame(data,RULES,{}, {},true,receiver).hazards,hazards);
+    return packet.byteLength;
+  }
+  const empty=check([]);
+  assert.equal(check([rock,arrow]),empty+27+51);
+  assert.equal(check([rock,arrow]),empty);
+  check([rock]);
+  check([arrow]);
+  assert.equal(check([]),empty);
+});
+
 test('a phone negotiates motion and reconnects on the legacy health protocol',async t=>{
   const game=await serve({port:0,screenPort:0});
   t.after(game.close);
@@ -94,6 +159,7 @@ test('a phone negotiates motion and reconnects on the legacy health protocol',as
   assert.equal(protocols[0],'arena-health-v1'); // an older server echoes the first proposal
   const {hasStudio,hasMotion}=globalThis.battleFrame;
   for(const [offer,expected,studio,motion] of [[protocols,protocol,true,true],
+    [[healthProtocol,'arena-studio-motion-v1'],'arena-studio-motion-v1',true,true],
     ['arena-studio-v1','arena-studio-v1',true,false],['arena-motion-v1','arena-motion-v1',false,true],
     [healthProtocol,healthProtocol,false,false],[protocols,protocol,true,true]]){
     const client=peer(game.url,cookie,offer);
