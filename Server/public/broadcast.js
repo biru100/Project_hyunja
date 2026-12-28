@@ -1,6 +1,6 @@
 'use strict';
 // Presentation is local to the display. Replays never feed states back into the game.
-globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
+globalThis.createBroadcast = function createBroadcast(map, mobile = false, art) {
   const el = id=>document.getElementById(mobile && id==='stage' ? 'matchStage' : id);
   const wall=document.querySelector(mobile ? '.phone' : '.wall');
   const schools={hwasan:'화산파',shaolin:'소림',tang:'사천당가'};
@@ -33,8 +33,12 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     panel.innerHTML='<div><b></b><strong></strong></div><div class="gauge"><i></i><i></i></div><small></small>';
   }
   let autoPending=false, automatic=false, finaleDelay=0;
+  let victory;
+  const centers={hwasan:513,tang:565,shaolin:480};
   const stop=()=>{
     cancelAnimationFrame(playback);
+    victory=null;
+    delete el('review').dataset.victory;
     el('review').hidden=true;
     el('outcome').inert=false;
     if (automatic) wall.classList.add('ending');
@@ -44,6 +48,62 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
   el('stopReplay').onclick=stop;
   el('historyOpen').onclick=()=>el('history').showModal();
   el('recapPlay').onclick=()=>replay(false);
+  // Unity VFX rendered on transparent 480x270 sheets, eight columns at 30 fps.
+  // Load only the winning school while the automatic replay is running.
+  function playVictory() {
+    const {sect,sheets,winner,rival}=victory;
+    const canvas=el('replay'), ctx=canvas.getContext('2d');
+    const ready=image=>image.complete && image.naturalWidth;
+    const waiting=performance.now();
+    const base=make('canvas'), stage=base.getContext('2d');
+    base.width=canvas.width=960;
+    base.height=canvas.height=540;
+    stage.imageSmoothingEnabled=true;
+    for (const image of [art.background,art.arenaFence]) {
+      if (ready(image)) stage.drawImage(image,0,0,960,540);
+    }
+    stage.imageSmoothingEnabled=false;
+    function actor(p,x) {
+      const styles=art.appearances[p.augment];
+      const row=styles?.[p.hair] ?? styles?.[0] ?? 0;
+      stage.drawImage(art.characters,1,1+34*row,32,32,x-54,232,108,108);
+    }
+    if (ready(art.characters)) {
+      actor(winner,rival ? centers[sect]-85 : 480);
+      if (rival) actor(rival,centers[sect]+85);
+    }
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(base,0,0);
+    automatic=true;
+    el('outcome').inert=true;
+    el('review').dataset.victory=sect;
+    el('review').hidden=false;
+    text(el('stopReplay'),'승리 연출　건너뛰기');
+    let start,previous=-1;
+    function next(now) {
+      if (reduced.matches) return stop();
+      if (start===undefined) {
+        if (!sheets.every(ready)) {
+          if (now-waiting>1500 || sheets.some(s=>s.complete && !s.naturalWidth)) return stop();
+          playback=requestAnimationFrame(next);
+          return;
+        }
+        start=now;
+      }
+      const frame=Math.floor((now-start)*.03);
+      if (frame>=159) return stop();
+      if (frame!==previous) {
+        previous=frame;
+        ctx.clearRect(0,0,960,540);
+        ctx.drawImage(base,0,0);
+        const tile=frame%56;
+        ctx.drawImage(sheets[Math.floor(frame/56)],tile%8*480,Math.floor(tile/8)*270,480,270,0,0,960,540);
+      }
+      playback=requestAnimationFrame(next);
+    }
+    playback=requestAnimationFrame(next);
+  }
+
   function replay(auto) {
     if (!end || film.length<2 || !el('review').hidden) return;
     automatic=auto;
@@ -63,7 +123,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
       const elapsed=now-start-(auto?150:0);
       const tick=first+elapsed/tickMs/2;
       while(index+1<film.length && film[index+1].tick<=tick) index++;
-      if (tick>last.tick+(auto?110:400)/tickMs) return stop();
+      if (tick>last.tick+(auto?110:400)/tickMs) return auto && victory ? playVictory() : stop();
       const source=elapsed<0 ? last.canvas : film[index].canvas;
       const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
       const w=source.width*scale, h=source.height*scale;
@@ -100,7 +160,10 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
       return;
     }
     if (state.phase!=='battle' && !state.result) return;
-    if (!map.width || !map.height || film.at(-1)?.tick===state.tick) return;
+    if (!map.width || !map.height || film.at(-1)?.tick===state.tick) {
+      if (autoPending) { autoPending=false; replay(true); }
+      return;
+    }
     // A fixed 31-frame pool, at most 31 × 896 × 560 × 4 bytes. No readback or video encoding.
     const canvas=film.length>=31 ? film.shift().canvas : make('canvas');
     const scale=mobile ? Math.min(1,320/map.width,480/map.height) : Math.min(896/map.width,560/map.height);
@@ -315,7 +378,8 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     for(const bar of panel.querySelectorAll('i'))bar.style.width=(p.hp/maxHp*100)+'%';
   }
 
-  function post(state,byId,liveEnd) {
+  function post(state,byId,prev) {
+    const liveEnd=prev?.phase==='battle';
     const duration=Math.max(1,state.tick || state.broadcast?.tick || 0);
     const {result,broadcast:stats={}}=state;
     const {finish,best}=stats;
@@ -325,7 +389,15 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
     const first=film.findIndex(f=>(state.tick-f.tick)*tickMs<=850);
     autoPending=liveEnd && duelIds.length===2 && !reduced.matches && first>=0 && film.length-first>=3;
     finaleDelay=autoPending ? .15+2*(state.tick-film[first].tick)*tickMs/1000 : 0;
-    wall.classList.toggle('ending',liveEnd && !autoPending);
+    const sect=result.sect;
+    if (!mobile && art && liveEnd && !reduced.matches && result.winner && Object.hasOwn(centers,sect)) {
+      const winner=prev.players.find(p=>p.id===result.winner);
+      const rival=prev.alive===2 && prev.players.find(p=>p.hp>0 && p.id!==result.winner);
+      const sheets=[0,1,2].map(i=>art.loadImage('Victory-'+sect+'-'+i+'.webp',null));
+      victory={sect,sheets,winner:{...winner,augment:sect},rival};
+      if (!autoPending) playVictory();
+    }
+    wall.classList.toggle('ending',liveEnd && !autoPending && !victory);
     el('highlight').hidden=!best;
     if(best)text(el('highlight'),['경기 명장면',time(best.tick*tickMs/1000),(byId.get(best.id)?.nickname ?? state.nicknames?.[best.id]),best.title,best.detail].filter(Boolean).join('  ·  '));
     el('journey').hidden=!finish;
@@ -368,7 +440,7 @@ globalThis.createBroadcast = function createBroadcast(map, mobile = false) {
       wall.classList.remove('live','preview','pair');
       el('duel').hidden=el('stage').hidden=el('headline').hidden=el('desk').hidden=true;
       text(el('onAir'),'경기 종료');
-      post(state,byId,prev?.phase==='battle');
+      post(state,byId,prev);
       return;
     }
     const alive=state.players.filter(p=>p.hp);

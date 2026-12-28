@@ -128,6 +128,7 @@
 #history {background:#101e32;border:1px solid #40546d;border-radius:10px;max-height:75vh;color:var(--ink)}
 #history li {text-align:left;padding:3px}
 #review {position:absolute;inset:0;background:#09182a;z-index:3}
+.wall #review[data-victory] {position:fixed;inset:0;z-index:100}
 #review canvas {inset:0;object-fit:contain}
 #review:not([hidden]) {background:#030409}
 #review #stopReplay {top:auto;bottom:8px;right:10px;padding:6px 14px;background:#090b15df;border:1px solid #82633f}

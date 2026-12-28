@@ -74,6 +74,7 @@ try {
   }
   assert.ok(match.result);
   assert.ok(seen.has(2));
+  await page.waitForSelector('#review',{state:'hidden',timeout:10000});
   await page.waitForTimeout(3100);
   await shot('winner');
   await page.click('#recapPlay');

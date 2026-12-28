@@ -305,7 +305,7 @@ function setupSound() {
 }
 
 const sound = setupSound();
-let studio = wall ? globalThis.createBroadcast?.(canvas) : null;
+let studio = wall ? globalThis.createBroadcast?.(canvas,false,{loadImage,background,arenaFence,characters,appearances}) : null;
 
 function status(text, online = false) {
   label('connection', text);
