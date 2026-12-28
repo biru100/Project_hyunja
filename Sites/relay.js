@@ -63,7 +63,14 @@ function channel(key,ticket,host) {
     if (due<=at) return;
     due=at;
     clearTimeout(timer);
-    timer=setTimeout(()=>{ due=Infinity; post(); },ms);
+    const run=()=>{
+      if (due!==at) return;
+      due=Infinity;
+      post();
+    };
+    // A host drawing a crowded wall runs timers late. Never wait behind a frame.
+    if (ms) timer=setTimeout(run,ms);
+    else queueMicrotask(run);
   }
   function params(iv,side,number) {
     return {name:'AES-GCM',iv,additionalData:encode.encode(side+':'+number)};
