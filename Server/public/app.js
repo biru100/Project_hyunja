@@ -885,11 +885,14 @@ function updateSpotlight(state,now) {
 }
 
 // Paint below the attack ranges, hazard warnings, sprites and HUD.
-function drawSpotlight(points,now,w,h,r) {
+const arenaTint = '#0b152733';
+let fenceLayer, fenceHasEffects = false;
+
+function drawArenaLight(ctx,points,now,w,h,r) {
+  if (studio && !spotlight) studio.backdrop(ctx,points,w,h,now);
   if (!spotlight) return;
   const {id,kind,color,start,duration} = spotlight;
   const age = now-start;
-  if (age>=duration) return clearSpotlight();
   const at = points.get(id);
   if (!at || reducedMotion.matches) return;
   const rise = kind[0]==='T' ? 330 : 110;
@@ -905,6 +908,34 @@ function drawSpotlight(points,now,w,h,r) {
   ctx.globalAlpha = power*(wall ? .48 : arena.dataset.peril ? .24 : .55);
   ctx.fillStyle = light;
   ctx.fillRect(0,0,w,h);
+  ctx.restore();
+}
+
+// Shade only the fence pixels. The ground shadow and the fighters stay behind them.
+function drawArenaFence(rect,points,now,w,h,r) {
+  if (!rect || !arenaFence.naturalWidth) return;
+  const {naturalWidth:width,naturalHeight:height} = arenaFence;
+  const dynamic = !!(studio || spotlight);
+  if (!fenceLayer || dynamic || fenceHasEffects) {
+    fenceLayer ??= surface(width,height).getContext('2d');
+    fenceLayer.save();
+    fenceLayer.globalCompositeOperation = 'copy';
+    fenceLayer.drawImage(arenaFence,0,0);
+    fenceLayer.globalCompositeOperation = 'source-atop';
+    fenceLayer.fillStyle = arenaTint;
+    fenceLayer.fillRect(0,0,width,height);
+    if (dynamic) {
+      // Invert the camera so the screen-space gradient lands on the same world pixels.
+      fenceLayer.scale(width/rect[2],height/rect[3]);
+      fenceLayer.translate(-rect[0],-rect[1]);
+      drawArenaLight(fenceLayer,points,now,w,h,r);
+    }
+    fenceLayer.restore();
+    fenceHasEffects = dynamic;
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = rect[2] < width;
+  ctx.drawImage(fenceLayer.canvas,...rect);
   ctx.restore();
 }
 
@@ -2447,7 +2478,7 @@ function draw() {
     ctx.imageSmoothingEnabled = width < background.naturalWidth;
     arenaRect = [ox, y, width, height];
     ctx.drawImage(background, ...arenaRect);
-    ctx.fillStyle = '#0b152733';
+    ctx.fillStyle = arenaTint;
     ctx.fillRect(ox, y, width, height);
   }
   inspectPoints.length = 0;
@@ -2502,8 +2533,9 @@ function draw() {
   const markers = dense || stacked || (compactFinal && !studio?.duel) ? crowdMarkers(players,positions,focusId,w,h,top,focusColor,hideDetails,r,now) : null;
   if (wall && !markers) followWallLayout(players,positions,null,now,w,h,top,r);
   const tick = frame.tick + (now-tickArrived)/rules.tickMs;
-  if (studio && !spotlight) studio.backdrop(ctx,markers || positions,w,h,now);
-  drawSpotlight(markers || positions,now,w,h,r);
+  // Resolve expiry once so both layers use the same light for the entire frame.
+  if (spotlight && now-spotlight.start >= spotlight.duration) clearSpotlight();
+  drawArenaLight(ctx,markers || positions,now,w,h,r);
   lighting.ground(ctx,players.filter(p=>p.hp && (!markers || markers.has(p.id))),markers || positions,r);
   drawScent(players,markers || positions,r,false);
   drawPlumBlinks(tick,ox,oy,scale,crowded,false);
@@ -2718,12 +2750,7 @@ function draw() {
     overlays.push({p,mark,x,y,r,color});
   }
   // The fence shares the ground camera, while tags stay above every body.
-  if (arenaRect && arenaFence.naturalWidth) {
-    ctx.save();
-    ctx.imageSmoothingEnabled = arenaRect[2] < arenaFence.naturalWidth;
-    ctx.drawImage(arenaFence, ...arenaRect);
-    ctx.restore();
-  }
+  drawArenaFence(arenaRect,markers || positions,now,w,h,r);
   for (const {p,mark,x,y,r,color} of overlays) {
     if (p.hp) studio?.mark(ctx,p,x,y,r);
     if (hideDetails && !studio?.duel && (wall || p.id!==focusId)) continue;

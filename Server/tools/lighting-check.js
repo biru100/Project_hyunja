@@ -281,6 +281,26 @@ function still(phone) {
   return phone ? {...nearby(snap,snap.players[0]),selfId:1} : snap;
 }
 
+// Use the same camera for an unlit frame, a cast and its fade-out.
+function checkFence(state) {
+  frame=null;
+  clock=500;
+  state.players.forEach((p,i)=>Object.assign(p,{x:200+75*i,y:430-50*i}));
+  update(state);
+  function sample(start) {
+    spotlight={id:state.players[0].id,kind:'HU1',color:'#ff8800',start,duration:900};
+    draw();
+    const pixel=(x,y)=>Array.from(fenceLayer.getImageData(x,y,1,1).data);
+    return {post:pixel(140,360),gap:pixel(260,430)};
+  }
+  const base=sample(clock), lit=sample(clock-400), restored=sample(clock);
+  clearSpotlight();
+  if (base.post[3]!==255 || lit.post[3]!==255 || lit.gap[3]!==0)
+    throw Error('Fence lighting changed occlusion');
+  if (base.post.join()===lit.post.join() || base.post.join()!==restored.post.join())
+    throw Error('Fence did not follow the spotlight');
+}
+
 async function check(page,phone) {
   const view = phone ? 'phone' : 'wall';
   const errors = [];
@@ -294,7 +314,7 @@ async function check(page,phone) {
   await page.goto(phone ? game.url : game.screen.replace('ws:', 'http:').replace('/screen','/'));
   await page.waitForFunction(oldClient => {
     if (!frame || !rules) return false;
-    const sprites = oldClient ? [sage, ...Object.values(appearances).flatMap(Object.values).flat()] : [characters];
+    const sprites = oldClient ? [sage, ...Object.values(appearances).flatMap(Object.values).flat()] : [characters,arenaFence];
     return [background,attack,thrust,dustSheet,...sprites].every(image=>image.complete && image.naturalWidth);
   }, baseline > 0);
   // Profile normal lobby entry. Without --profile jump straight to battle to
@@ -371,6 +391,7 @@ async function check(page,phone) {
       await page.screenshot({path:join(dir,augment+'-'+hair+'.png'),clip});
     } else await capture(page,'wall-'+augment+'-'+hair);
   }
+  if (baseline < 0) await page.evaluate(checkFence,still(phone));
   assert.deepEqual(errors,[]);
 }
 

@@ -23,7 +23,7 @@ namespace Hyunja
         readonly Camera camera, main;
         readonly bool restoreLayer;
         readonly RenderTexture board, shadow;
-        RenderTexture straight;
+        RenderTexture straight, litFence;
         readonly Dictionary<string, VisualEffectAsset> victoryAssets = new()
         {
             ["hwasan"] = Resources.Load<VisualEffectAsset>("Victory_Hwasan"),
@@ -122,6 +122,7 @@ namespace Hyunja
             foreach (var m in materials) Object.Destroy(m);
             foreach (var s in frames) Object.Destroy(s);
             Object.Destroy(shadow);
+            if (litFence) Object.Destroy(litFence);
             Object.Destroy(board);
             if (straight) Object.Destroy(straight);
         }
@@ -284,6 +285,29 @@ namespace Hyunja
                 Body(opponent, opponent, new Vector2(center + 85, 316), 54, 0, Vector2.one, Vector2.zero, 0, false, -1);
             HideUnused();
             translucent = true;
+        }
+
+        // Match the ground tint without lowering fence alpha or projecting foot shadows onto it.
+        public RenderTexture LightFence(Texture2D fence, Rect boardRect, Color baseColor, float brightness,
+            Vector2 center, float zoom, Color shade, Color light)
+        {
+            if (!litFence)
+            {
+                litFence = Target("Lit arena fence", fence.width, fence.height);
+                litFence.filterMode = fence.filterMode;
+            }
+            float scale = boardRect.width / fence.width;
+            Vector2 origin = boardRect.center - new Vector2(fence.width, fence.height) * (.5f * scale);
+            var material = materials[0];
+            baseColor.a = brightness;
+            material.SetVector("_BoardBase", baseColor);
+            material.SetVector("_BoardShade", shade);
+            material.SetVector("_BoardLight", light);
+            material.SetVector("_BoardSpot", new Vector4(center.x - origin.x, center.y - origin.y, scale, zoom));
+            var saved = RenderTexture.active;
+            Graphics.Blit(fence, litFence, material, 3);
+            RenderTexture.active = saved;
+            return litFence;
         }
 
         public void DrawBodies(Rect destination)
