@@ -2584,8 +2584,10 @@ namespace Hyunja
             return Mathf.Clamp01(Mathf.Min(age/.26f, (2.1f-age)/.55f));
         }
 
-        void DrawSpotlight(bool dense)
+        void DrawSpotlight(bool dense, out Vector2 point, out Color shade, out Color light)
         {
+            point = default;
+            shade = light = Color.clear;
             if (state.phase != "battle") return;
             float age = (float)(Time.unscaledTimeAsDouble - castStart);
             float weight = FeatureWeight();
@@ -2593,12 +2595,13 @@ namespace Hyunja
             if (!casting && weight <= 0) return;
             int id = casting ? castId : feature.id;
             if (!fighters.TryGetValue(id, out var p) || p.hp <= 0) return;
-            var point = new Vector2(68,215) + Position(p);
+            point = new Vector2(68,215) + Position(p);
             if (dense && markers.TryGetValue(id, out var mark))
                 point = new Vector2(68,215) + (mark - new Vector2(68,215) - boardOffset) / boardZoom;
             if (casting) weight = Mathf.Clamp01(Mathf.Min(age/.12f,(1-age)/.34f));
-            Box(68,215,960,600,new Color(.02f,.03f,.10f,weight * .2f));
-            Color light = casting ? castColor : Gold;
+            shade = new Color(.02f,.03f,.10f,weight * .2f);
+            Box(68,215,960,600,shade);
+            light = casting ? castColor : Gold;
             light.a = weight * (casting ? .06f : .1f);
             for (int i = 1; i <= 4; i++) Disc(point, (18 + 20*i) / boardZoom, light);
         }
@@ -2800,7 +2803,7 @@ namespace Hyunja
             GUI.color = new Color(1f, 1f, 1f, brightness);
             GUI.DrawTexture(ArenaRect, background, ScaleMode.ScaleToFit);
             GUI.color = Color.white;
-            DrawSpotlight(dense);
+            DrawSpotlight(dense, out var spotCenter, out var spotShade, out var spotLight);
 
             bool crowded = compact;
             if (!transformed) lighting.DrawShadows();
@@ -2866,7 +2869,9 @@ namespace Hyunja
             var fenceRect = transformed
                 ? new Rect(ArenaRect.position + boardOffset, ArenaRect.size * boardZoom)
                 : ArenaRect;
-            GUI.DrawTexture(fenceRect, arenaFence, ScaleMode.ScaleToFit);
+            var litFence = lighting.LightFence(arenaFence, ArenaRect, Navy, brightness,
+                spotCenter, boardZoom, spotShade, spotLight);
+            GUI.DrawTexture(fenceRect, litFence, ScaleMode.ScaleToFit);
             DrawScent(dense, bodyRadius, true);
             DrawBodyEffects(dense, true);
             DrawPlumBlinks(dense, true);

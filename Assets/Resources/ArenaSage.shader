@@ -146,5 +146,42 @@ Shader "Hyunja/Arena Sage"
             }
             ENDCG
         }
+
+        Pass
+        {
+            Name "Fence"
+            Tags { "LightMode"="HyunjaFence" }
+            ZTest Always
+            CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment Fence
+            #include "UnityCG.cginc"
+            sampler2D _MainTex;
+            float4 _MainTex_TexelSize, _BoardBase, _BoardShade, _BoardLight, _BoardSpot;
+            half4 Fence(v2f_img i) : SV_Target
+            {
+                half4 c = tex2D(_MainTex, i.uv);
+                if (c.a == 0) return c;
+                // IMGUI blends the board against Navy in display space.
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    c.rgb = LinearToGammaSpace(c.rgb);
+                #endif
+                c.rgb = lerp(_BoardBase.rgb, c.rgb, _BoardBase.a);
+                c.rgb = lerp(c.rgb, _BoardShade.rgb, _BoardShade.a);
+                if (_BoardLight.a > 0)
+                {
+                    float2 p = float2(i.uv.x, 1-i.uv.y) * _MainTex_TexelSize.zw * _BoardSpot.z;
+                    float d = length(p - _BoardSpot.xy) * _BoardSpot.w;
+                    // Same four concentric discs as ArenaScreen.DrawSpotlight.
+                    for (int n = 1; n <= 4; n++)
+                        c.rgb = lerp(c.rgb, _BoardLight.rgb, _BoardLight.a * saturate(18.5 + 20*n - d));
+                }
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    c.rgb = GammaToLinearSpace(c.rgb);
+                #endif
+                return c;
+            }
+            ENDCG
+        }
     }
 }
