@@ -44,7 +44,7 @@ const publicDir = resolve(dir,'../Server/public');
 for (const file of ['ArenaGround.png','ArenaFence.png']) {
   assets['/arena/'+file] = ['image/png',readFileSync(resolve(publicDir,file)).toString('base64'),true];
 }
-for (const file of readdirSync(publicDir).filter(file=>/^UI_\w+\.webp$/.test(file))) {
+for (const file of readdirSync(publicDir).filter(file=>/^(?:UI_\w+|Victory-(?:hwasan|tang|shaolin)-[0-2])\.webp$/.test(file))) {
   assets['/arena/'+file] ??= ['image/webp',readFileSync(resolve(publicDir,file)).toString('base64'),true];
 }
 for (const file of ['Fist.webp','Fan.webp']) {

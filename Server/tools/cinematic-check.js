@@ -80,7 +80,7 @@ try {
 
   const live=tick=>({...initial,tick,broadcast:{kills:[1,0]}});
   const ending={...live(30),phase:'finished',alive:1,players:[initial.players[0],{...initial.players[1],hp:0}],
-    result:{winner:1,reason:'survivor',nickname:'검객',finalists:[],victoryLine:'여기까지다.'}};
+    result:{winner:1,sect:'hwasan',reason:'survivor',nickname:'검객',finalists:[],victoryLine:'여기까지다.'}};
   const duel=async()=>{
     for(let tick=12;tick<30;tick+=2)await show(wall,live(tick));
     assert.ok(await wall.locator('#duel').isVisible());
@@ -198,9 +198,31 @@ try {
   await show(wall,ending);
   assert.ok(await wall.locator('#review').isHidden());
   await reset();
-  await duel();
-  await wall.waitForSelector('#review',{state:'hidden',timeout:3500});
-  assert.ok(await wall.locator('.ending').count());
+  for (const sect of ['hwasan','tang','shaolin']) {
+    await reset();
+    ending.result.sect=sect;
+    if (sect==='shaolin') {
+      // A confirmed win without enough replay history still has a celebration.
+      await show(wall,live(29));
+      await show(wall,ending);
+    } else {
+      await duel();
+      assert.ok(await wall.evaluate(()=>studio.finaleDelay>1 && !$('review').dataset.victory));
+    }
+    await wall.waitForSelector('#review[data-victory="'+sect+'"]',{timeout:5000});
+    assert.ok(await wall.evaluate(()=>$('outcome').inert && !document.querySelector('.ending')));
+    await wall.waitForTimeout(2300);
+    await wall.screenshot({path:dir+'victory-'+sect+'.png'});
+    if (sect==='tang') await wall.click('#stopReplay');
+    if (sect==='shaolin') await reset();
+    await wall.waitForSelector('#review',{state:'hidden',timeout:4500});
+    if (sect!=='shaolin') {
+      await show(wall,ending);
+      assert.ok(await wall.evaluate(()=>!$('outcome').inert && $('review').hidden && document.querySelector('.ending')!==null));
+    }
+  }
+  assert.ok(await phone.evaluate(()=>!performance.getEntriesByType('resource').some(r=>r.name.includes('Victory-'))));
+  console.log('PASS wall school victories, replay handoff, missing replay, skip, reset and duplicate result');
   await reset();
   await wall.emulateMedia({reducedMotion:'reduce'});
   await duel();
