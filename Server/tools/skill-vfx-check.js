@@ -250,7 +250,31 @@ try{
     page.on('pageerror',err=>errors.push(err.message));
     await page.goto(mobile?game.url:game.screen.replace('ws:','http:').replace('/screen','/'));
     await page.waitForFunction(()=>frame && rules && background.naturalWidth &&
-      Object.values(skills).every(s=>s.image.naturalWidth) && skills.scent.surface && skills.strongScent.surface);
+      Object.values(skills).every(s=>s.image.naturalWidth && s.surface),null,{timeout:60000});
+    // Rebuild each packed sheet and compare every pixel with its source.
+    const packed=await page.evaluate(()=>{
+      let area=0;
+      for(const [name,{image,width,height,columns,surface,cells}] of Object.entries(skills)){
+        const [source,copy]=[0,1].map(()=>Object.assign(document.createElement('canvas'),
+          {width:image.naturalWidth,height:image.naturalHeight}).getContext('2d',{willReadFrequently:true}));
+        source.drawImage(image,0,0);
+        cells.forEach((c,i)=>{
+          if(c)copy.drawImage(surface,c.sx,c.sy,c.w,c.h,i%columns*width+c.x,Math.floor(i/columns)*height+c.y,c.w,c.h);
+        });
+        const [a,b]=[source,copy].map(c=>c.getImageData(0,0,c.canvas.width,c.canvas.height).data);
+        // Alpha must match. Blended color can round by one step in a GPU canvas.
+        for(let i=0;i<a.length;i++){
+          const alpha=i|3;
+          if(a[alpha]!==b[alpha] || Math.abs(a[i]-b[i])*a[alpha]>=255*1.5)throw new Error('Packed '+name+' differs at '+i);
+        }
+        area+=surface.width*surface.height;
+        // The timeline checks below read frame numbers from the source layout.
+        skills[name].surface=null;
+      }
+      return Math.round(area*4/2**20);
+    });
+    assert.ok(packed<130,'packed sheets use '+packed+' MB');
+    console.log('packed sheets match,',packed,'MB');
     // The fixed-clock replay must also stop the live connection watchdog. Otherwise
     // after six seconds of screenshots a reconnect can wipe the local punch tail.
     await page.evaluate(()=>{stopped=true;ws.onmessage=null;ws.close();frame=null;});

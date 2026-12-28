@@ -1196,25 +1196,83 @@ const skills = {
   rain:skillSheet('Rain',160,160,8)
 };
 
-// The two pursuit sheets are expensive to rasterize on their first rotated draw.
-// Cache only these sheets at native size during idle time, never the entire skill library.
-for (const sheet of [skills.scent, skills.strongScent]) {
-  const {image} = sheet;
-  function prepare() {
-    if (!image.naturalWidth || frame?.phase === 'battle') return;
-    const surface = document.createElement('canvas');
-    surface.width = image.naturalWidth;
-    surface.height = image.naturalHeight;
-    const paint = surface.getContext('2d');
-    if (!paint) return;
-    surface.addEventListener('contextlost', () => { sheet.surface = null; });
-    paint.drawImage(image, 0, 0);
+// The sheets decode to 350 MB, so browsers drop and decode them again whenever a
+// crowded battle switches between them. Repack every sheet once without its empty
+// margins and repeated frames. No pixel changes, and all of them stay ready to draw.
+async function packSheet(sheet) {
+  const {image,width,height,columns} = sheet;
+  const bitmap = await createImageBitmap(image);
+  const strip = document.createElement('canvas');
+  strip.width = columns*width;
+  strip.height = height;
+  const read = strip.getContext('2d',{willReadFrequently:true});
+  const cells = [], unique = new Map();
+  for (let top=0;top+height<=bitmap.height;top+=height) {
+    // Leave time for input and drawing between rows.
+    await new Promise(resolve=>setTimeout(resolve,0));
+    read.clearRect(0,0,strip.width,height);
+    read.drawImage(bitmap,0,-top);
+    const pixels = new Uint32Array(read.getImageData(0,0,strip.width,height).data.buffer);
+    for (let column=0;column<columns;column++) {
+      let left = width, right = -1, first = height, last = -1, a = 0, b = 0;
+      for (let py=0;py<height;py++) {
+        const start = py*strip.width+column*width;
+        for (let px=0;px<width;px++) {
+          const color = pixels[start+px];
+          // Alpha is the high byte.
+          if (color<0x1000000) continue;
+          if (px<left) left = px;
+          if (px>right) right = px;
+          if (first===height) first = py;
+          last = py;
+          const mark = color ^ Math.imul(py*width+px+1,0x9e3779b1);
+          a = Math.imul(a^mark,0x85ebca77);
+          b = Math.imul(b+mark,0xc2b2ae3d) ^ (b>>>15);
+        }
+      }
+      if (right<0) { cells.push(null); continue; }
+      const key = [left,right,first,last,a,b].join();
+      let cell = unique.get(key);
+      if (!cell) {
+        // One clear pixel keeps scaled edges the same and neighbours apart.
+        left = Math.max(0,left-1);
+        first = Math.max(0,first-1);
+        const w = Math.min(width,right+2)-left, h = Math.min(height,last+2)-first;
+        cell = {x:left,y:first,w,h,fromX:column*width+left,fromY:top+first};
+        unique.set(key,cell);
+      }
+      cells.push(cell);
+    }
+  }
+  // Rows of similar height waste the least space.
+  const order = [...unique.values()].sort((a,b)=>b.h-a.h);
+  let x = 0, y = 0, row = 0, right = 0;
+  for (const cell of order) {
+    if (x+cell.w>2048) { x = 0; y += row; row = 0; }
+    cell.sx = x;
+    cell.sy = y;
+    x += cell.w+1;
+    row = Math.max(row,cell.h+1);
+    right = Math.max(right,x);
+  }
+  const surface = document.createElement('canvas');
+  surface.width = right;
+  surface.height = y+row;
+  const paint = surface.getContext('2d');
+  if (paint) {
+    for (const {fromX,fromY,w,h,sx,sy} of order) paint.drawImage(bitmap,fromX,fromY,w,h,sx,sy,w,h);
+    surface.addEventListener('contextlost',()=>{ sheet.surface = null; });
+    sheet.cells = cells;
     sheet.surface = surface;
   }
-  image.addEventListener('load', () => {
-    if (window.requestIdleCallback) requestIdleCallback(prepare, {timeout:1500});
-    else setTimeout(prepare, 0);
-  }, {once:true});
+  bitmap.close();
+}
+// One at a time, so only one full-size sheet is open. Until then the original is drawn.
+let packing = Promise.resolve();
+for (const sheet of Object.values(skills)) {
+  sheet.image.addEventListener('load',()=>{
+    packing = packing.then(()=>packSheet(sheet)).catch(()=>{});
+  },{once:true});
 }
 
 // H15 is sent for 16 ticks. Finish the remaining 17 ticks of petals locally.
@@ -1326,9 +1384,13 @@ function skillFrame(sheet, index, x, y, size, pivotX, pivotY, angle, opacity, mi
   if (mirror) ctx.scale(-1,1);
   ctx.globalAlpha = opacity*skillLayerOpacity(sheet,index);
   ctx.imageSmoothingEnabled = false;
-  const h = size * height / width;
-  ctx.drawImage(sheet.surface || image,index%columns*width,Math.floor(index/columns)*height,width,height,
-    -size*pivotX,-h*pivotY,size,h);
+  const scale = size/width;
+  if (sheet.surface) {
+    const cell = sheet.cells[index];
+    if (cell) ctx.drawImage(sheet.surface,cell.sx,cell.sy,cell.w,cell.h,
+      (cell.x-width*pivotX)*scale,(cell.y-height*pivotY)*scale,cell.w*scale,cell.h*scale);
+  } else ctx.drawImage(image,index%columns*width,Math.floor(index/columns)*height,width,height,
+    -size*pivotX,-height*pivotY*scale,size,height*scale);
   ctx.restore();
 }
 
